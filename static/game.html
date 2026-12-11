@@ -5,10 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RIPPLE · Miniature San Francisco</title>
 <link rel="stylesheet" href="/static/game/game.css">
+<link rel="stylesheet" href="/static/game/bay.css">
+<link rel="icon" href="data:,">
 </head>
 <body class="phase-starting">
 <header id="topbar">
-  <div class="brand"><span class="logo">◉</span> RIPPLE <small>miniature SF</small></div>
+  <div class="brand"><span class="logo">◉</span> RIPPLE <small>SAN FRANCISCO</small></div>
   <div class="stat" title="Modeled citizens (each stands for a cohort)"><b id="s-pop">–</b><span>citizens</span></div>
   <div class="stat" title="periods_completed of 3"><b id="s-period">–</b><span>week</span></div>
   <div class="stat" title="Events of kind policy"><b id="s-pol">–</b><span>policies</span></div>
@@ -23,9 +25,10 @@
   <section id="worldwrap">
     <div id="banner" hidden></div>
     <div id="world"></div>
+    <div id="sound"><button id="music" aria-pressed="false">♫ Bay lullaby</button><input aria-label="Music volume" type="range" id="volume" min="0" max="100" value="28"></div>
     <div id="zoomctl"><button id="zin" title="Zoom in">+</button><button id="zout" title="Zoom out">−</button><button id="zfit" title="Fit">⤢</button></div>
   </section>
-  <aside id="side"><div id="panel"></div></aside>
+  <aside id="side"><nav><button id="home">City</button><button id="policy">City Hall</button><button id="vaultLink">Vault</button></nav><div id="panel"></div></aside>
 </main>
 <footer id="bottombar">
   <div id="timeline"></div>
@@ -35,6 +38,7 @@
 </footer>
 <div id="modal" hidden><div class="mbox"><button class="mclose" id="mclose">×</button><div id="mbody"></div></div></div>
 <script src="/static/game/art.js"></script>
+<script src="/static/game/bay.js"></script>
 <script src="/static/game/game.js"></script>
 </body>
 </html>

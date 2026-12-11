@@ -24,7 +24,18 @@ select{font:inherit;padding:6px 10px;border-radius:10px;border:1px solid var(--l
 .ev.crash:before{background:var(--terra);box-shadow:0 0 0 4px var(--terras)}.ev.recon:before{background:var(--blue);box-shadow:0 0 0 4px var(--blues)}.ev.done:before{background:var(--sage)}
 .ev .t{font:12px ui-monospace,Menlo,monospace;color:var(--mut);margin-right:8px}.pid{font:11px ui-monospace,Menlo,monospace;padding:1px 6px;border-radius:6px;background:var(--lavs)}
 button.play{border:0;border-radius:10px;padding:8px 14px;background:var(--lav);color:#fff;font:600 13px system-ui;cursor:pointer}
-</style></head><body>
+ :root{--lav:#246760;--bg:#f7f4ed;--mut:#615e67}
+header{background:#162d32;color:white;margin-bottom:18px}header .brand,header a,header .mut{color:#ffe1ae}
+body{height:100vh;display:flex;flex-direction:column}
+main{overflow:auto;flex:1}
+.card h3{font:600 23px Georgia,serif;color:#183b39}
+.ev.recon,.ev.crash{border-radius:8px;background:#def4ed}
+.ev.crash{background:#ffeddb}
+.tl{max-width:1200px}
+.card:has(.tl){background:linear-gradient(100deg,#fff 50%,#e4f5ee)}
+.portrait{display:inline-block;width:58px;height:58px;vertical-align:middle;border-radius:50%;margin-right:14px;background:url(/static/game/faces.webp) 0 0/300% 200%}
+@media(max-height:940px){body{font-size:13px}td,.row{padding:4px}.card h3{font-size:20px}h4{margin:10px 0 4px}.ev{padding-block:5px}}
+</style><link rel="icon" href="data:,"></head><body>
 <header><div class="brand">RIPPLE</div><span class="tag rec">RECORDED · replay of saved evidence, nothing re-executed</span><span class="mut" id="hdr"></span><span style="flex:1"></span><a href="/">← live city</a></header>
 <nav><button data-v="futures" class="on">Alternative Futures</button><button data-v="diaries">Citizen Diaries</button><button data-v="replay">Recovery Replay</button></nav>
 <main id="main"><div class="card">Loading recorded runs…</div></main>
@@ -32,7 +43,7 @@ button.play{border:0;border-radius:10px;padding:8px 14px;background:var(--lav);c
 const $=s=>document.querySelector(s), esc=t=>String(t??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 const money=v=>(v<0?'−':'')+'$'+Math.abs(Math.round(v)).toLocaleString(), act=a=>(a||'').replaceAll('_',' ');
 let runs={}, view='futures';
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.remove('on'));b.classList.add('on');view=b.dataset.v;render();});
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.remove('on'));b.classList.add('on');view=b.dataset.v;history.replaceState(null,'','#'+view);render();});
 
 async function load(){
   try{const ids=await (await fetch('/api/recorded')).json();
@@ -63,22 +74,24 @@ function futures(){
 
 function diaries(){
   const id=pick(), w=runs[id]?.world; if(!w) return '<div class="card">No recorded run.</div>';
-  const sel=`<select onchange="history.replaceState(null,'','?sim='+this.value);render()">${Object.keys(runs).map(k=>`<option ${k===id?'selected':''}>${esc(k)}</option>`).join('')}</select>`;
+  const sel=`<select onchange="history.replaceState(null,'','?sim='+this.value+location.hash);render()">${Object.keys(runs).map(k=>`<option ${k===id?'selected':''}>${esc(k)}</option>`).join('')}</select>`;
   const cards=w.citizens.map(c=>{
+    const index=['daniel','leo','maya','priya','ruth','tomas'].indexOf(c.id);
+    const face=index<0?'':`<span class="portrait" style="background-position:${index%3*50}% ${index>=3?100:0}%"></span>`;
     const items=[];
     c.decisions.forEach(d=>items.push({p:d.period,k:d.status==='applied'?'decision':'rejected',t:`<b>${esc(act(d.decision.action))}</b>${d.status!=='applied'?' <span class="tag bad">rejected by ledger rules</span>':''} <span class="mut">“${esc(d.decision.reasoning)}”</span>`+
       (d.status==='applied'?`<div class="chips">${Object.entries(d.effects.delta||{}).filter(([k,v])=>v).map(([k,v])=>`<span class="tag lav">${k.replace('_',' ')} ${v>0?'+':''}${v}</span>`).join('')}${d.effects.cafe_revenue_delta?`<span class="tag bad">café ${money(d.effects.cafe_revenue_delta)}/wk (cohort)</span>`:''}</div>`:'')+`<div class="mut" style="font-size:11px">${esc(d.txn_id)} · ${esc(d.decision._meta?.mode||'')}${d.decision._meta?.token_usage?.total_tokens?' · '+d.decision._meta.token_usage.total_tokens+' tokens':''}</div>`}));
     w.events.filter(e=>e.kind!=='decision'&&e.actor!==c.id&&e.text.includes(c.name)).forEach(e=>items.push({p:e.period,k:'happened to me',t:esc(e.text)}));
     c.memories.forEach(m=>{const p=+(m.match(/Week (\d)/)||[0,0])[1];items.push({p,k:'memory',t:`<i>${esc(m)}</i>`})});
     items.sort((x,y)=>x.p-y.p);
-    return `<div class="card"><h3>${esc(c.name)}</h3><div class="mut">${esc(c.baseline.occupation)} · ${esc(c.neighborhood||'')} · ends at ${money(w.metrics.weekly_balance[c.id])}/wk</div>
+    return `<div class="card"><h3>${face}${esc(c.name)}</h3><div class="mut">${esc(c.baseline.occupation)} · ${esc(c.neighborhood||'')} · ends at ${money(w.metrics.weekly_balance[c.id])}/wk</div>
       ${items.map(i=>`<div class="row"><div class="k">Week ${i.p} · ${i.k}</div><div>${i.t}</div></div>`).join('')}</div>`;}).join('');
   return `<p class="mut">Run ${sel}. Each diary is assembled from that citizen's recorded memories, ledger decisions and the events that named them, in week order.</p><div class="grid2">${cards}</div>`;
 }
 
 function replay(){
   const id=pick(), r=runs[id], w=r?.world; if(!w) return '<div class="card">No recorded run.</div>';
-  const sel=`<select onchange="history.replaceState(null,'','?sim='+this.value);render()">${Object.keys(runs).map(k=>`<option ${k===id?'selected':''}>${esc(k)}</option>`).join('')}</select>`;
+  const sel=`<select onchange="history.replaceState(null,'','?sim='+this.value+location.hash);render()">${Object.keys(runs).map(k=>`<option ${k===id?'selected':''}>${esc(k)}</option>`).join('')}</select>`;
   const pids=[...new Set(w.attempts.map(a=>a.pid))];
   const ev=w.attempts.map(a=>({at:a.at,cls:a.outcome==='reconciled'?'recon':a.outcome==='completed'?'done':'',
       txt:`<span class="pid">pid ${a.pid}${pids.length>1?(a.pid===pids[0]?' · worker 1':' · worker 2'):''}</span> P${a.period} <b>${esc(a.actor)}</b> ${esc(a.activity)} → <b>${esc(a.outcome)}</b>`+(a.outcome==='reconciled'?' · existing ledger transaction found, effect NOT re-applied':'')}));
@@ -93,14 +106,20 @@ function replay(){
   window._ev=ev;
   return `<div class="card"><h3>Recovery Replay · ${sel}</h3><p class="mut">A replay of the recorded attempts table (timestamps and worker process IDs written by the workflow) plus the proof script's summary lines. Nothing is re-executed.</p>
     <button class="play" onclick="playTl()">▶ Replay</button> <span class="tag lav">${w.attempts.length} recorded attempts · ${pids.length} worker process(es)</span>
-    <div class="tl" id="tl">${ev.map(e=>`<div class="ev ${e.cls}"><span class="t">+${(e.at-t0).toFixed(1)}s</span>${e.txt}</div>`).join('')}</div></div>`;
+    <span class="tag ${w.metrics.reconciliation.ok?'ok':'bad'}">${w.metrics.duplicate_effects} duplicate effects · ledger ${w.metrics.reconciliation.ok?'reconciled':'unreconciled'}</span><div class="tl" id="tl">${ev.map(e=>`<div class="ev ${e.cls}"><span class="t">+${(e.at-t0).toFixed(1)}s</span>${e.txt}</div>`).join('')}</div></div>`;
 }
 function playTl(){const els=[...document.querySelectorAll('#tl .ev')];els.forEach(e=>e.classList.remove('show'));els.forEach((e,i)=>setTimeout(()=>e.classList.add('show'),i*350));}
 
 function render(){
   if(!Object.keys(runs).length) return;
+  $('#main').scrollTop=0;
   $('#main').innerHTML=view==='futures'?futures():view==='diaries'?diaries():replay();
+  const back = document.querySelector('header a');
+  back.href='/?recorded&sim='+encodeURIComponent(pick());
+  back.textContent='← Recorded city';
   if(view==='replay') document.querySelectorAll('#tl .ev').forEach(e=>e.classList.add('show'));
 }
+const tab = [...document.querySelectorAll('nav button')].find(b=>b.dataset.v===location.hash.slice(1));
+if(tab) tab.click();
 load();
 </script></body></html>

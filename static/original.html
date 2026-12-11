@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RIPPLE · Miniature San Francisco</title>
+<link rel="stylesheet" href="/static/game/game.css">
+</head>
+<body class="phase-starting">
+<header id="topbar">
+  <div class="brand"><span class="logo">◉</span> RIPPLE <small>miniature SF</small></div>
+  <div class="stat" title="Modeled citizens (each stands for a cohort)"><b id="s-pop">–</b><span>citizens</span></div>
+  <div class="stat" title="periods_completed of 3"><b id="s-period">–</b><span>week</span></div>
+  <div class="stat" title="Events of kind policy"><b id="s-pol">–</b><span>policies</span></div>
+  <div class="stat" id="s-wb-wrap"><b id="s-wb">–</b><span>well-being</span></div>
+  <div class="stat" title="Modeled Fogline Café weekly revenue, before → after"><b id="s-cafe">–</b><span>café revenue</span></div>
+  <div class="spacer"></div>
+  <label class="simin">sim <input id="simid" size="16" spellcheck="false"></label>
+  <span id="phase-badge" class="pill">…</span>
+  <span id="worker-pill" class="pill">worker ?</span>
+</header>
+<main id="main">
+  <section id="worldwrap">
+    <div id="banner" hidden></div>
+    <div id="world"></div>
+    <div id="zoomctl"><button id="zin" title="Zoom in">+</button><button id="zout" title="Zoom out">−</button><button id="zfit" title="Fit">⤢</button></div>
+  </section>
+  <aside id="side"><div id="panel"></div></aside>
+</main>
+<footer id="bottombar">
+  <div id="timeline"></div>
+  <label class="follow">Follow <select id="follow"><option value="">—</option></select></label>
+  <button id="btn-obs">Observatory</button>
+  <button id="btn-rec">Recovery evidence</button>
+</footer>
+<div id="modal" hidden><div class="mbox"><button class="mclose" id="mclose">×</button><div id="mbody"></div></div></div>
+<script src="/static/game/art.js"></script>
+<script src="/static/game/original.js"></script>
+</body>
+</html>
