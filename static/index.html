@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RIPPLE · a miniature San Francisco</title>
+<style>
+:root{
+  --cream:#FBF7F0; --card:#FFFFFF; --ink:#2A2630; --muted:#7A7482; --line:#EDE6DA;
+  --lav:#9B8FD0; --lav-soft:#EEEBFA; --sage:#7FA58A; --sage-soft:#E6F0E8;
+  --terra:#D98262; --terra-soft:#FBE9E1; --blue:#8FB8DE; --blue-soft:#E7F0F9;
+  --r:18px; --shadow:0 1px 2px rgba(42,38,48,.04),0 8px 24px rgba(42,38,48,.07);
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--cream);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+header{display:flex;align-items:center;gap:14px;padding:16px 24px 8px;flex-wrap:wrap}
+.brand{font:700 24px/1 -apple-system,"SF Pro Display",system-ui,sans-serif;letter-spacing:-.02em}
+.brand span{color:var(--lav)}
+.tag{color:var(--muted);font-size:13px}
+.spacer{flex:1}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;background:var(--card);box-shadow:var(--shadow);font-size:12.5px;white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--sage);flex:none}
+.dot.off{background:var(--terra);animation:blink 1.2s infinite}
+.dot.unk{background:#C9C2D6}
+@keyframes blink{50%{opacity:.3}}
+.simbox{display:flex;gap:6px;align-items:center}
+input,textarea,button{font:inherit}
+input[type=text],textarea{border:1px solid var(--line);background:#fff;border-radius:12px;padding:7px 11px;outline:none;color:var(--ink)}
+input[type=text]:focus,textarea:focus{border-color:var(--lav);box-shadow:0 0 0 3px var(--lav-soft)}
+button{border:0;border-radius:12px;padding:7px 13px;background:var(--lav);color:#fff;font-weight:600;cursor:pointer}
+button.ghost{background:var(--lav-soft);color:#5E529A}
+button.sage{background:var(--sage)}
+button.terra{background:var(--terra)}
+button:disabled{opacity:.5;cursor:default}
+main{display:grid;grid-template-columns:minmax(0,2fr) minmax(340px,1fr);gap:18px;padding:8px 24px 28px;align-items:start}
+.card{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);padding:16px 18px}
+.card h2{margin:0 0 10px;font-size:15px;font-weight:650;letter-spacing:-.01em}
+.card h3{margin:14px 0 6px;font-size:13px;font-weight:650;color:#4C4656}
+.muted{color:var(--muted)} .small{font-size:12px}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11.5px}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--lav-soft);color:#5E529A;white-space:nowrap}
+.badge.sage{background:var(--sage-soft);color:#3F6E4C}
+.badge.terra{background:var(--terra-soft);color:#A4502F}
+.badge.blue{background:var(--blue-soft);color:#3D6E9C}
+.badge.grey{background:#F1EEE9;color:#6F6A75}
+.pending{display:inline-block;padding:3px 9px;border-radius:999px;background:#F4F0E8;color:#8A7F6C;font-size:11.5px;font-weight:600;border:1px dashed #D8CDB8}
+
+/* city */
+.citycard{padding:0;overflow:hidden;position:relative}
+.cityhead{display:flex;align-items:center;gap:10px;padding:12px 16px 4px;flex-wrap:wrap}
+.cityhead h2{margin:0}
+#cityWrap{position:relative;transition:filter .6s, opacity .6s}
+#cityWrap.offline{filter:saturate(.55) brightness(.97);opacity:.88}
+#city{display:block;width:100%;height:auto}
+#offBanner{position:absolute;top:56px;left:50%;transform:translateX(-50%);background:rgba(255,255,255,.95);border-radius:999px;padding:8px 18px;box-shadow:var(--shadow);font-size:13px;font-weight:600;color:#7A5A4C;display:none;z-index:3}
+#offBanner.show{display:block}
+.zone-label rect{fill:rgba(255,255,255,.88)}
+.zone-label text{font-size:12px;font-weight:650;fill:#4C4656;letter-spacing:.01em}
+.cit{cursor:pointer;transition:transform 1.2s cubic-bezier(.4,.1,.2,1)}
+.cit .bob{animation:bob 2.6s ease-in-out infinite}
+.cit:hover .body{stroke:#2A2630;stroke-width:1.2}
+.cit .nm{font-size:13px;font-weight:650;fill:#3A3442;paint-order:stroke;stroke:#FFF;stroke-width:3px;stroke-linejoin:round}
+@keyframes bob{50%{transform:translateY(-2px)}}
+.bubble{transform-box:fill-box;transform-origin:50% 100%}
+.bubble rect{fill:#fff;stroke:#DCD3EF;stroke-width:1}
+.bubble text{font-size:11.5px;font-weight:600;fill:#5E529A}
+.bubble.pop{animation:pop .9s cubic-bezier(.2,1.6,.4,1)}
+@keyframes pop{0%{transform:scale(.2);opacity:0}60%{transform:scale(1.15);opacity:1}100%{transform:scale(1)}}
+.cablecar{offset-rotate:auto;animation:ride 38s linear infinite alternate}
+@keyframes ride{from{offset-distance:4%}to{offset-distance:96%}}
+.train{animation:tunnel 22s linear infinite}
+@keyframes tunnel{from{transform:translateX(-260px)}to{transform:translateX(1260px)}}
+.bus{animation:busgo 30s linear infinite}
+@keyframes busgo{from{transform:translateX(1250px)}to{transform:translateX(-200px)}}
+.fog{animation:drift 60s linear infinite alternate}
+@keyframes drift{to{transform:translateX(90px)}}
+.cafe-pulse{transform-box:fill-box;transform-origin:center;opacity:0}
+.cafe-pulse.go{animation:ring 1.8s ease-out 2}
+@keyframes ring{0%{opacity:.85;transform:scale(.6)}100%{opacity:0;transform:scale(1.9)}}
+.wave{animation:wave 7s ease-in-out infinite alternate}
+@keyframes wave{to{transform:translateX(-30px)}}
+.blinkwin{animation:winb 4s steps(2) infinite}
+@keyframes winb{50%{opacity:.4}}
+
+/* feed under city */
+.below{display:grid;grid-template-columns:1.3fr 1fr;gap:18px;margin-top:18px}
+.feed{max-height:300px;overflow:auto;margin:0;padding:0;list-style:none}
+.feed li{display:flex;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}
+.feed li:last-child{border:0}
+.feed .p{flex:none;width:28px;color:var(--muted);font-size:11.5px;padding-top:1px}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kpi{background:var(--cream);border-radius:14px;padding:10px 12px}
+.kpi b{display:block;font-size:19px;letter-spacing:-.02em}
+.kpi span{font-size:11.5px;color:var(--muted)}
+
+/* side panel */
+.side{position:sticky;top:12px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.tab{background:#fff;color:#5A5463;border-radius:999px;padding:6px 11px;font-size:12.5px;font-weight:600;box-shadow:var(--shadow)}
+.tab.on{background:var(--lav);color:#fff}
+#panel{max-height:calc(100vh - 140px);overflow:auto}
+.row{display:flex;align-items:center;gap:8px}
+.list{list-style:none;margin:0;padding:0}
+.list li{display:flex;align-items:center;gap:10px;padding:9px 6px;border-radius:12px;cursor:pointer}
+.list li:hover{background:var(--cream)}
+.sw{width:14px;height:14px;border-radius:5px;flex:none}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;color:var(--muted);font-weight:600;padding:5px 4px;border-bottom:1px solid var(--line)}
+td{padding:5px 4px;border-bottom:1px solid #F4EFE6;vertical-align:top}
+.bar{height:8px;border-radius:99px;background:#F1ECE3;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:99px}
+.ind{margin:10px 0}
+.ind .row{justify-content:space-between;font-size:12.5px}
+.big{font-size:30px;font-weight:700;letter-spacing:-.02em}
+.devlist{list-style:none;padding:0;margin:0}
+.devlist li{display:flex;gap:8px;align-items:flex-start;padding:5px 0;font-size:12.5px;border-bottom:1px solid #F4EFE6}
+.devlist li:last-child{border:0}
+.stat{display:grid;grid-template-columns:1fr auto;gap:6px 10px;font-size:13px}
+.stat div:nth-child(even){font-weight:650;text-align:right}
+.proposal{background:var(--cream);border-radius:14px;padding:12px;margin-top:10px;font-size:12.5px;white-space:pre-wrap;overflow:auto;max-height:280px}
+
+/* drawer */
+#drawer{position:fixed;top:0;right:0;height:100vh;width:min(470px,92vw);background:#fff;box-shadow:-10px 0 40px rgba(42,38,48,.15);transform:translateX(105%);transition:transform .35s ease;z-index:20;overflow:auto;padding:20px 22px 40px;border-radius:22px 0 0 22px}
+#drawer.open{transform:none}
+#drawer h3{margin:16px 0 6px;font-size:13.5px;color:#4C4656}
+#drawer .x{position:absolute;top:14px;right:16px;background:var(--lav-soft);color:#5E529A;padding:4px 11px}
+.md h1,.md h2,.md h3{font-size:16px;margin:6px 0}
+.md p{margin:6px 0}
+.md ul{margin:4px 0;padding-left:18px}
+.dec{border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:8px 0;font-size:12.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+@media (max-width:1180px){
+  main{grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr);padding:8px 14px 24px;gap:14px}
+  .below{grid-template-columns:1fr}
+  header{padding:12px 14px 6px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">RIPPLE<span>.</span></div>
+  <div class="tag">a miniature San Francisco · policies ripple through people, places, and ledgers</div>
+  <div class="spacer"></div>
+  <div class="simbox"><input type="text" id="simInput" placeholder="simulation id" size="16"><button class="ghost" id="simGo">Load</button></div>
+  <div class="pill" id="workerPill"><span class="dot unk"></span><span>worker: checking…</span></div>
+  <div class="pill" id="wfPill"><span class="muted">workflow</span> <b id="wfStatus">…</b></div>
+</header>
+<main>
+  <section>
+    <div class="card citycard">
+      <div class="cityhead">
+        <h2>The City</h2>
+        <span class="muted small" id="policyLine"></span>
+        <div class="spacer"></div>
+        <span class="small muted" id="periodLine"></span>
+      </div>
+      <div id="cityWrap">
+        <div id="offBanner">Worker offline: state preserved</div>
+        <svg id="city" viewBox="0 96 1200 560" role="img" aria-label="Cross-section illustration of San Francisco with citizens"></svg>
+      </div>
+    </div>
+    <div class="below">
+      <div class="card"><h2>Live feed <span class="muted small">events from the ledger, newest first</span></h2><ul class="feed" id="feed"></ul></div>
+      <div class="card"><h2>At a glance</h2><div class="kpis" id="kpis"></div></div>
+    </div>
+  </section>
+  <aside class="side">
+    <div class="tabs" id="tabs"></div>
+    <div class="card" id="panel"></div>
+  </aside>
+</main>
+<div id="drawer"><button class="x" id="drawerX">Close</button><div id="drawerBody"></div></div>
+
+<script>
+(function(){
+"use strict";
+// ---------- helpers ----------
+const $ = s => document.querySelector(s);
+const esc = v => String(v == null ? "" : v).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money = v => (v == null || isNaN(v)) ? "–" : (v < 0 ? "-$" : "$") + Math.abs(Number(v)).toLocaleString(undefined,{maximumFractionDigits:2});
+const human = s => String(s || "").replace(/_/g, " ");
+const PAL = ["#9B8FD0","#7FA58A","#D98262","#8FB8DE","#E3B95F","#C784A8","#6FB3A8","#B39A7C"];
+const SKIN = ["#F2D2B6","#E3B48F","#C98E66","#9C6A47","#F6DCC4","#B07B57"];
+const hash = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+const store = { get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }, set(k,v){ try { localStorage.setItem(k,v); } catch(e){} } };
+async function getJSON(url, opts){
+  const r = await fetch(url, opts);
+  let body = null; try { body = await r.json(); } catch(e) {}
+  return { ok: r.ok, status: r.status, body };
+}
+const post = (url, data) => getJSON(url, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(data || {}) });
+
+// ---------- state ----------
+const S = { sim: null, world: null, worldStr: "", worker: null, dev: null, policies: null, policiesStatus: null,
+  tab: "city", drawer: null, lastDec: {}, lastImpact: null, proposal: null, proposeMsg: "", crashMsg: "", startMsg: "", search: "" };
+
+const params = new URLSearchParams(location.search);
+S.sim = params.get("sim") || store.get("ripple.sim") || "";
+$("#simInput").value = S.sim;
+$("#simGo").onclick = () => { S.sim = $("#simInput").value.trim(); store.set("ripple.sim", S.sim); S.world = null; S.worldStr = ""; S.lastDec = {}; S.lastImpact = null; renderAll(); pollWorld(); };
+$("#simInput").addEventListener("keydown", e => { if (e.key === "Enter") $("#simGo").click(); });
+
+// ---------- city geometry ----------
+const ZONES = [
+  {n:"Sunset", y:450}, {n:"Castro", y:385}, {n:"Mission", y:455}, {n:"Civic Center", y:445},
+  {n:"SoMa", y:465}, {n:"Chinatown", y:410}, {n:"North Beach", y:370}, {n:"Financial District", y:440}, {n:"Embarcadero", y:478}
+];
+const ZW = 1200 / ZONES.length;
+ZONES.forEach((z,i) => { z.x0 = i*ZW; z.x1 = (i+1)*ZW; z.cx = z.x0 + ZW/2; });
+const zoneOf = name => ZONES.find(z => z.n.toLowerCase() === String(name || "").toLowerCase());
+const TUNNEL_Y = 612;
+
+function groundPts(){
+  const pts = [];
+  ZONES.forEach((z,i) => { pts.push([z.x0 + (i ? 16 : 0), z.y]); pts.push([z.x1 - (i < ZONES.length-1 ? 16 : 0), z.y]); });
+  return pts;
+}
+function cafeZoneName(w){
+  const b = w && w.business; if (!b) return "Mission";
+  if (b.neighborhood) return b.neighborhood;
+  let base = b.baseline; if (typeof base === "string") { try { base = JSON.parse(base); } catch(e){ base = null; } }
+  return (base && base.neighborhood) || "Mission";
+}
+
+// ---------- building art (original, stylized) ----------
+function victorian(x, y, w, h, c, trim){
+  trim = trim || "#FFFDF8";
+  const roof = y - h;
+  return `<g>
+  <rect x="${x}" y="${roof}" width="${w}" height="${h}" fill="${c}" rx="1.5"/>
+  <path d="M${x-3} ${roof} L${x+w/2} ${roof-w*0.42} L${x+w+3} ${roof} Z" fill="${shade(c,-18)}"/>
+  <path d="M${x+w/2-5} ${roof-w*0.2} h10 v8 h-10z" fill="${trim}" opacity=".9"/>
+  <rect x="${x+4}" y="${roof+8}" width="${w*0.42}" height="${h*0.3}" fill="${trim}" rx="1"/>
+  <rect x="${x+6}" y="${roof+10}" width="${w*0.42-4}" height="${h*0.3-4}" fill="#BFD7EE"/>
+  <rect x="${x+w*0.58}" y="${roof+10}" width="${w*0.3}" height="${h*0.22}" fill="#BFD7EE" stroke="${trim}" stroke-width="2"/>
+  <rect x="${x+w*0.58}" y="${y-h*0.4}" width="${w*0.3}" height="${h*0.4}" fill="${shade(c,-30)}" stroke="${trim}" stroke-width="2"/>
+  <rect x="${x+4}" y="${y-h*0.45}" width="${w*0.42}" height="${h*0.2}" fill="#BFD7EE" stroke="${trim}" stroke-width="2"/>
+  <rect x="${x-2}" y="${roof+2}" width="${w+4}" height="3" fill="${trim}"/>
+  </g>`;
+}
+function box(x, y, w, h, c, wins){
+  let s = `<rect x="${x}" y="${y-h}" width="${w}" height="${h}" fill="${c}" rx="2"/>`;
+  if (wins !== false){
+    for (let yy = y-h+8; yy < y-12; yy += 14) for (let xx = x+6; xx < x+w-8; xx += 12)
+      s += `<rect x="${xx}" y="${yy}" width="6" height="8" fill="#FFF6DD" opacity=".85" rx="1"/>`;
+  }
+  return s;
+}
+function shade(hex, amt){
+  const n = parseInt(hex.slice(1),16); let r=(n>>16)+amt, g=((n>>8)&255)+amt, b=(n&255)+amt;
+  r=Math.max(0,Math.min(255,r)); g=Math.max(0,Math.min(255,g)); b=Math.max(0,Math.min(255,b));
+  return "#" + ((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1);
+}
+function tree(x,y,s){ s=s||1; return `<rect x="${x-1.5}" y="${y-14*s}" width="3" height="${14*s}" fill="#8B6B4E"/><circle cx="${x}" cy="${y-18*s}" r="${9*s}" fill="#8DB596"/><circle cx="${x-6*s}" cy="${y-14*s}" r="${6*s}" fill="#7FA58A"/>`; }
+function palm(x,y){ return `<path d="M${x} ${y} q3 -22 1 -44" stroke="#9A7A5A" stroke-width="3" fill="none"/>${[ -60,-20,20,60,110,160].map(a=>`<path d="M${x+1} ${y-44} q${Math.cos(a*Math.PI/180)*14} ${-8+Math.sin(a*Math.PI/180)*6} ${Math.cos(a*Math.PI/180)*22} ${6+Math.sin(a*Math.PI/180)*8}" stroke="#7FA58A" stroke-width="3" fill="none" stroke-linecap="round"/>`).join("")}`; }
+function cafeArt(z, name){
+  const x = z.cx - 34, y = z.y;
+  return `<g id="cafe">
+  <circle class="cafe-pulse" id="cafePulse" cx="${x+34}" cy="${y-30}" r="40" fill="none" stroke="#D98262" stroke-width="5"/>
+  <rect x="${x}" y="${y-62}" width="68" height="62" fill="#FFF4E6" rx="3" stroke="#E8D8C2"/>
+  <rect x="${x}" y="${y-62}" width="68" height="13" fill="#D98262" rx="3"/>
+  <text x="${x+34}" y="${y-52}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#fff">${esc((name||"Café").slice(0,16))}</text>
+  <path d="M${x-3} ${y-47} h74 l-6 10 h-62z" fill="#F0B39A"/>
+  ${[0,1,2,3,4,5].map(i=>`<path d="M${x-3+i*12.3} ${y-47} h6 l-1 10 h-6z" fill="#fff" opacity=".7"/>`).join("")}
+  <rect x="${x+6}" y="${y-33}" width="30" height="22" fill="#BFD7EE" rx="2"/>
+  <rect x="${x+44}" y="${y-30}" width="16" height="30" fill="#A4674D" rx="2"/>
+  <circle cx="${x+57}" cy="${y-15}" r="1.3" fill="#FFE7A8"/>
+  <rect x="${x+12}" y="${y-20}" width="6" height="6" fill="#fff" rx="1"/><path d="M${x+18} ${y-18} q3 1 0 3" stroke="#fff" fill="none"/>
+  </g>`;
+}
+function zoneArt(z, i, cafeZone, cafeName){
+  const y = z.y, x0 = z.x0 + 18; let s = "";
+  switch (z.n){
+    case "Sunset":
+      s += box(x0, y, 30, 34, "#F6E3C8", true) + box(x0+32, y, 28, 30, "#E5EEF7") + box(x0+62, y, 30, 36, "#F3D9D2") + tree(x0+100, y);
+      break;
+    case "Castro":
+      s += victorian(x0, y, 26, 54, "#C9BFEA") + victorian(x0+30, y, 26, 58, "#F2C6B6") + victorian(x0+60, y, 26, 52, "#BCD8C3");
+      s += `<rect x="${x0+90}" y="${y-70}" width="2.5" height="70" fill="#8A8494"/>` + ["#E57373","#F4A261","#F2D16B","#8CC084","#7FA8D6","#A98BD0"].map((c,k)=>`<rect x="${x0+92.5}" y="${y-70+k*3.2}" width="18" height="3.2" fill="${c}"/>`).join("");
+      break;
+    case "Mission":
+      s += palm(x0+4, y) + box(x0+12, y, 24, 42, "#F4D7A8", true);
+      s += `<rect x="${x0+80}" y="${y-48}" width="22" height="48" fill="#E9A07F"/><circle cx="${x0+91}" cy="${y-30}" r="7" fill="#F2D16B"/><path d="M${x0+82} ${y-10} q9 -12 18 0" fill="#7FA58A"/>`;
+      break;
+    case "Civic Center": {
+      const cx = z.cx;
+      s += `<rect x="${cx-46}" y="${y-38}" width="92" height="38" fill="#F3EEE4" stroke="#E2D9C8"/>`;
+      for (let k=0;k<8;k++) s += `<rect x="${cx-41+k*11.4}" y="${y-34}" width="4" height="30" fill="#E2D9C8"/>`;
+      s += `<path d="M${cx-50} ${y-38} h100 l-8 -8 h-84z" fill="#E8E0D0"/><rect x="${cx-18}" y="${y-60}" width="36" height="14" fill="#F3EEE4"/>`;
+      s += `<path d="M${cx-18} ${y-60} a18 22 0 0 1 36 0z" fill="#B9C9B3"/><rect x="${cx-3}" y="${y-92}" width="6" height="12" fill="#E8C66A"/><circle cx="${cx}" cy="${y-94}" r="3" fill="#E8C66A"/>`;
+      break; }
+    case "SoMa":
+      s += box(x0, y, 30, 40, "#D9C8B4") + `<path d="M${x0+36} ${y} v-118 a14 14 0 0 1 28 0 v118z" fill="#A9C4DE"/>`;
+      for (let k=0;k<9;k++) s += `<rect x="${x0+40}" y="${y-110+k*12}" width="20" height="2" fill="#fff" opacity=".6"/>`;
+      s += box(x0+68, y, 28, 30, "#C9B6CF");
+      break;
+    case "Chinatown":
+      s += `<rect x="${x0+6}" y="${y-48}" width="56" height="48" fill="#F1D4C4"/><path d="M${x0-2} ${y-48} q34 -6 72 0 l-6 -8 q-30 -6 -60 0z" fill="#C8644A"/>
+      <rect x="${x0+14}" y="${y-74}" width="40" height="18" fill="#F1D4C4"/><path d="M${x0+6} ${y-74} q28 -5 56 0 l-5 -7 q-23 -5 -46 0z" fill="#C8644A"/>
+      <rect x="${x0+14}" y="${y-36}" width="12" height="12" fill="#BFD7EE"/><rect x="${x0+40}" y="${y-36}" width="12" height="12" fill="#BFD7EE"/>
+      <path d="M${x0+64} ${y-44} q22 8 40 0" stroke="#8A8494" fill="none"/>`;
+      [x0+72,x0+84,x0+96].forEach(lx => s += `<ellipse cx="${lx}" cy="${y-40}" rx="3.5" ry="4.5" fill="#E05A4B"/>`);
+      break;
+    case "North Beach":
+      s += `<rect x="${z.cx-6}" y="${y-86}" width="12" height="86" fill="#F3EEE4" stroke="#E2D9C8"/>`;
+      for (let k=0;k<3;k++) s += `<rect x="${z.cx-3}" y="${y-80+k*8}" width="2.5" height="5" fill="#9B8FD0"/><rect x="${z.cx+1}" y="${y-80+k*8}" width="2.5" height="5" fill="#9B8FD0"/>`;
+      s += `<rect x="${z.cx-8}" y="${y-90}" width="16" height="5" fill="#E2D9C8"/>` + box(x0, y, 26, 30, "#F6E3C8") + `<path d="M${x0-2} ${y-18} h30 l-3 6 h-24z" fill="#7FA58A"/>` + box(z.x1-46, y, 26, 34, "#E5EEF7") + `<path d="M${z.x1-48} ${y-18} h30 l-3 6 h-24z" fill="#D98262"/>`;
+      break;
+    case "Financial District": {
+      const cx = z.cx + 14;
+      s += box(x0-4, y, 26, 96, "#C9D3E0") + box(x0+24, y, 22, 70, "#D9D2E6");
+      s += `<path d="M${cx-17} ${y} L${cx} ${y-150} L${cx+17} ${y}z" fill="#F4F0E8" stroke="#E0D6C4"/><path d="M${cx-7} ${y-98} l-8 -6 v20z M${cx+7} ${y-98} l8 -6 v20z" fill="#E8E0D0"/><path d="M${cx} ${y-150} v-10" stroke="#C9BEA8" stroke-width="1.5"/>`;
+      for (let k=1;k<12;k++) s += `<path d="M${cx-17+k*1.3} ${y-k*11} h${34-k*2.6}" stroke="#E3DACA" stroke-width="1"/>`;
+      break; }
+    case "Embarcadero": {
+      const cx = z.cx - 10;
+      s += `<rect x="${cx-48}" y="${y-30}" width="96" height="30" fill="#F1E7D6" stroke="#E0D2BA"/>`;
+      for (let k=0;k<7;k++) s += `<path d="M${cx-42+k*13} ${y} v-14 a4.5 4.5 0 0 1 9 0 v14z" fill="#D9C9AE"/>`;
+      s += `<rect x="${cx-8}" y="${y-92}" width="16" height="62" fill="#F1E7D6" stroke="#E0D2BA"/><circle cx="${cx}" cy="${y-76}" r="5.5" fill="#fff" stroke="#B9A88C"/><path d="M${cx} ${y-76} v-3.5 M${cx} ${y-76} h3" stroke="#6F6A75" stroke-width="1"/><path d="M${cx-9} ${y-92} l9 -14 l9 14z" fill="#B9C9B3"/><rect x="${cx-1}" y="${y-114}" width="2" height="9" fill="#B9A88C"/>`;
+      break; }
+  }
+  if (z.n === cafeZone) s = (z.n === "Mission" ? s.replace(/<rect x="[^"]+" y="[^"]+" width="22" height="48"[\s\S]*$/, "") : s) + cafeArt(z, cafeName);
+  return `<g class="zone">${s}</g>`;
+}
+
+function drawCity(w){
+  const pts = groundPts();
+  const gline = pts.map((p,i) => (i ? "L" : "M") + p[0] + " " + p[1]).join(" ");
+  const ride = pts.map((p,i) => (i ? "L" : "M") + p[0] + " " + (p[1]-1)).join(" ");
+  const cafeZone = cafeZoneName(w), cafeName = w && w.business && w.business.name;
+  let s = `<defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E7F0F9"/><stop offset=".75" stop-color="#FBF3E8"/></linearGradient>
+    <linearGradient id="earth" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E9D9C2"/><stop offset="1" stop-color="#D9C3A5"/></linearGradient>
+    <clipPath id="tclip"><rect x="0" y="${TUNNEL_Y-26}" width="1200" height="50" rx="0"/></clipPath>
+  </defs>
+  <rect width="1200" height="700" fill="url(#sky)"/>
+  <circle cx="1040" cy="90" r="34" fill="#FBE3B8" opacity=".9"/>
+  <g class="fog" opacity=".75"><ellipse cx="160" cy="150" rx="120" ry="16" fill="#fff"/><ellipse cx="520" cy="110" rx="90" ry="12" fill="#fff"/><ellipse cx="800" cy="170" rx="130" ry="14" fill="#fff"/></g>
+  <!-- bay + bridge -->
+  <path d="M0 300 H1200 V420 H0z" fill="#CFE2F1"/>
+  <g class="wave" opacity=".6">${[0,1,2,3,4,5,6,7,8,9].map(k=>`<path d="M${k*130} ${318+(k%3)*14} q12 -5 24 0 t24 0" stroke="#fff" fill="none" stroke-width="1.5"/>`).join("")}</g>
+  <path d="M0 300 q90 -60 170 -22 q70 -40 150 4 q40 -30 90 18z" fill="#C7BDE6" opacity=".55"/>
+  <path d="M760 300 q80 -50 160 -10 q60 -30 120 0 q70 -36 160 10z" fill="#C7BDE6" opacity=".45"/>
+  <g stroke="#D98262" fill="none">
+    <path d="M40 262 H560" stroke-width="5"/>
+    <path d="M40 262 Q120 188 170 120 Q300 248 430 120 Q480 188 560 262" stroke-width="2.2"/>
+    ${Array.from({length:23},(_,k)=>{const x=62+k*21; const top = x<170 ? 262-(x-40)/130*142 : x>430 ? 120+(x-430)/130*142 : 120+Math.pow((x-300)/130,2)*130; return `<path d="M${x} 262 V${top.toFixed(1)}" stroke-width="1"/>`;}).join("")}
+  </g>
+  <g fill="#D98262"><rect x="163" y="112" width="14" height="170" rx="2"/><rect x="423" y="112" width="14" height="170" rx="2"/>
+    <rect x="160" y="150" width="20" height="5" fill="#C46E50"/><rect x="160" y="200" width="20" height="5" fill="#C46E50"/><rect x="420" y="150" width="20" height="5" fill="#C46E50"/><rect x="420" y="200" width="20" height="5" fill="#C46E50"/></g>
+  <text x="300" y="292" text-anchor="middle" font-size="11" fill="#A4502F" opacity=".75" font-weight="600">Golden Gate</text>
+  <!-- ground & cutaway -->
+  <path d="${gline} L1200 700 L0 700z" fill="url(#earth)"/>
+  <path d="${gline} L1200 ${ZONES[8].y+14} ${pts.slice().reverse().map(p=>"L"+p[0]+" "+(p[1]+14)).join(" ")}z" fill="#9EC3A6"/>
+  <path d="${gline}" stroke="#7FA58A" stroke-width="3" fill="none"/>
+  <path d="M0 560 C200 552 400 572 600 560 S1000 552 1200 562" stroke="#D2BC9C" stroke-width="2" fill="none"/>
+  <path d="M0 660 C260 668 520 650 760 662 S1060 668 1200 658" stroke="#CBB392" stroke-width="2" fill="none"/>
+  <rect x="0" y="${TUNNEL_Y-26}" width="1200" height="50" fill="#F4E9DA" stroke="#CDB797"/>
+  <path d="M0 ${TUNNEL_Y+20} H1200" stroke="#A89A88" stroke-width="2"/>
+  <text x="12" y="${TUNNEL_Y-10}" font-size="10.5" font-weight="700" fill="#8A7F6C">MUNI METRO</text>`;
+  // station shafts
+  [1,3,5,7].forEach(i => { const z = ZONES[i]; s += `<rect x="${z.x1-24}" y="${z.y+14}" width="14" height="${TUNNEL_Y-26-z.y-14}" fill="#EFE2CF" stroke="#D7C3A6"/><path d="M${z.x1-22} ${z.y+20} ${Array.from({length:8},(_,k)=>`h4 v${(TUNNEL_Y-46-z.y)/8}`).join(" ")}" stroke="#CDB797" fill="none"/>`; });
+  // the train in the tunnel
+  s += `<g clip-path="url(#tclip)"><g class="train">${[0,1,2].map(k=>`<rect x="${k*66}" y="${TUNNEL_Y-20}" width="62" height="36" rx="8" fill="${k===0?"#D98262":"#E9E2D6"}" stroke="#B8AC9A"/><rect x="${k*66+8}" y="${TUNNEL_Y-13}" width="46" height="11" rx="3" fill="#BFD7EE"/><rect x="${k*66}" y="${TUNNEL_Y+4}" width="62" height="4" fill="#D98262"/>`).join("")}</g></g>`;
+  // buildings
+  ZONES.forEach((z,i) => s += zoneArt(z, i, cafeZone, cafeName));
+  // cable car following the street line
+  s += `<path d="${ride}" stroke="#8A7F6C" stroke-width="1" stroke-dasharray="3 4" fill="none" opacity=".6"/>
+  <g class="cablecar" style="offset-path:path('${ride}')"><g transform="translate(-22,-26)">
+    <rect x="0" y="4" width="44" height="18" rx="4" fill="#C8644A"/><rect x="4" y="0" width="36" height="6" rx="2" fill="#F1E7D6"/>
+    ${[0,1,2,3].map(k=>`<rect x="${5+k*9}" y="8" width="6" height="7" rx="1" fill="#FFF6DD"/>`).join("")}
+    <rect x="0" y="16" width="44" height="3" fill="#E8C66A"/><circle cx="10" cy="24" r="3" fill="#5A5463"/><circle cx="34" cy="24" r="3" fill="#5A5463"/></g></g>`;
+  // zone labels below the ground line
+  ZONES.forEach(z => { const tw = z.n.length*6.8+16; s += `<g class="zone-label"><rect x="${z.cx-tw/2}" y="${z.y+22}" width="${tw}" height="20" rx="10"/><text x="${z.cx}" y="${z.y+36}" text-anchor="middle">${esc(z.n)}</text></g>`; });
+  s += `<g id="vault"></g><g id="citizens"></g>`;
+  $("#city").innerHTML = s;
+  S.cityDrawnFor = cafeZone;
+}
+
+// ---------- citizens on the map ----------
+function latestDecision(c){ const d = (c.decisions || []); return d.length ? d[d.length-1] : null; }
+function activityOf(c, w){
+  if (c.activity) return { a: c.activity, derived: false };
+  const evs = (w.events || []).filter(e => e.actor === c.id || (c.name && String(e.text||"").includes(c.name)));
+  const last = evs[evs.length-1];
+  const bizId = w.business && w.business.id;
+  if (last && last.kind === "impact" && last.actor === bizId && c.employer === bizId) return { a: "at_work", derived: true };
+  return { a: "home", derived: true };
+}
+function placeOf(c, act, w, idx){
+  const cafeZ = zoneOf(cafeZoneName(w)) || ZONES[2];
+  const home = zoneOf(c.neighborhood || (c.baseline && c.baseline.neighborhood)) || ZONES[idx % ZONES.length];
+  const bizId = w.business && w.business.id;
+  switch (act){
+    case "cafe": return { z: cafeZ, slot: "cafe" };
+    case "at_work": return c.employer === bizId ? { z: cafeZ, slot: "cafe" } : { z: home, slot: "home" };
+    case "commuting": return { z: home, slot: "tunnel" };
+    default: return { z: home, slot: "home" };
+  }
+}
+function personSVG(c, color){
+  const skin = SKIN[hash(c.id) % SKIN.length], hair = ["#3B2F2F","#6B4A3A","#2A2630","#B07B57","#D9C3A5"][hash(c.id+"h") % 5];
+  return `<ellipse cx="0" cy="0" rx="8" ry="2.4" fill="rgba(0,0,0,.12)"/>
+  <rect x="-4" y="-9" width="3" height="9" rx="1.5" fill="#4C4656"/><rect x="1" y="-9" width="3" height="9" rx="1.5" fill="#4C4656"/>
+  <rect class="body" x="-6.5" y="-22" width="13" height="15" rx="5" fill="${color}"/>
+  <circle cx="0" cy="-28" r="6.2" fill="${skin}"/>
+  <path d="M-6.4 -29 a6.4 6.4 0 0 1 12.8 0 q-6 -3 -12.8 0z" fill="${hair}"/>
+  <circle cx="-2.2" cy="-27.5" r=".9" fill="#2A2630"/><circle cx="2.2" cy="-27.5" r=".9" fill="#2A2630"/>`;
+}
+function renderCitizens(){
+  const w = S.world, layer = $("#citizens"); if (!layer) return;
+  const cits = (w && w.citizens) || [];
+  const slots = {};
+  const present = new Set();
+  cits.forEach((c, idx) => {
+    present.add(c.id);
+    const color = c.color || PAL[idx % PAL.length];
+    const act = activityOf(c, w);
+    const pl = placeOf(c, act.a, w, idx);
+    const key = pl.z.n + ":" + pl.slot; const k = slots[key] = (slots[key] || 0) + 1;
+    let x, y;
+    if (pl.slot === "tunnel"){ x = pl.z.x1 - 40 - (k-1)*18; y = TUNNEL_Y + 16; }
+    else if (pl.slot === "cafe"){ x = pl.z.cx - 46 + (k-1)*22; if (x > pl.z.cx-12 && x < pl.z.cx+12) x += 0; y = pl.z.y; x = pl.z.cx + (k % 2 ? -1 : 1) * (44 + Math.floor((k-1)/2)*20); }
+    else { x = pl.z.x0 + 24 + ((k-1)*36) % (ZW-40); y = pl.z.y; }
+    const dec = latestDecision(c);
+    const action = dec && dec.decision ? dec.decision.action : null;
+    let g = layer.querySelector(`[data-id="${CSS.escape(c.id)}"]`);
+    if (!g){
+      g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      g.setAttribute("class", "cit"); g.setAttribute("data-id", c.id);
+      g.addEventListener("click", () => openDrawer(c.id));
+      layer.appendChild(g);
+    }
+    g.style.transform = `translate(${x}px, ${y}px)`;
+    const label = (c.name || c.id).split(" ")[0];
+    const think = /evaluating|responding|waiting/.test(act.a);
+    const full = action ? human(action) : ""; const txt = full.length > 18 ? full.slice(0, 16).trim() + "…" : full;
+    const bw = Math.max(34, txt.length * 6.2 + 14);
+    const above = (idx % 2 === 0) ? 62 : 80;
+    let bx = -bw/2; if (x + bx < 4) bx = 4 - x; if (x + bx + bw > 1196) bx = 1196 - bw - x;
+    const decKey = dec ? dec.txn_id + ":" + action : "";
+    const changed = S.lastDec[c.id] !== undefined && S.lastDec[c.id] !== decKey;
+    S.lastDec[c.id] = decKey;
+    g.innerHTML = `<title>${esc(c.name)} · ${esc(human(act.a))}${act.derived ? " (derived)" : ""}</title>
+      <g class="bob" style="animation-delay:-${(hash(c.id)%26)/10}s"><g transform="scale(1.45)">${personSVG(c, color)}</g></g>
+      <text class="nm" x="0" y="15" text-anchor="middle">${esc(label)}</text>
+      ${think ? `<text x="11" y="-48" font-size="12" fill="#9B8FD0" font-weight="700">…</text>` : ""}
+      ${txt ? `<g class="bubble${changed ? " pop" : ""}"><rect x="${bx}" y="${-above-14}" width="${bw}" height="18" rx="9"/><path d="M-3.5 ${-above+4} l3.5 5 l3.5 -5z" fill="#fff" stroke="#DCD3EF"/><text x="${bx+bw/2}" y="${-above-1}" text-anchor="middle">${esc(txt)}</text></g>` : ""}`;
+  });
+  layer.querySelectorAll(".cit").forEach(g => { if (!present.has(g.getAttribute("data-id"))) g.remove(); });
+  const vault = $("#vault");
+  if (vault){
+    const m = (w && w.metrics) || {};
+    const lc = w && w.ledger_count != null ? w.ledger_count : null;
+    const rec = m.reconciliation ? (m.reconciliation.ok ? "reconciles" : "MISMATCH") : "–";
+    vault.innerHTML = w && w.exists ? `<rect x="560" y="516" width="196" height="56" rx="12" fill="#FBF7F0" stroke="#CDB797" stroke-width="1.5"/>
+      <circle cx="586" cy="544" r="14" fill="#EEEBFA" stroke="#9B8FD0" stroke-width="2"/><path d="M586 534 v20 M576 544 h20" stroke="#9B8FD0" stroke-width="2"/><circle cx="586" cy="544" r="5" fill="#9B8FD0"/>
+      <text x="608" y="537" font-size="10" font-weight="700" fill="#8A7F6C" letter-spacing=".05em">DURABLE LEDGER</text>
+      <text x="608" y="553" font-size="13" font-weight="700" fill="#2A2630">${lc != null ? esc(lc) + " transactions" : "–"}</text>
+      <text x="608" y="566" font-size="10.5" fill="${rec === "MISMATCH" ? "#A4502F" : "#3F6E4C"}" font-weight="600">${esc(rec)} · dup effects ${esc(m.duplicate_effects ?? "–")}</text>` : "";
+  }
+  // café pulse on new impact events hitting the business
+  const bizId = w && w.business && w.business.id;
+  const impacts = ((w && w.events) || []).filter(e => e.kind === "impact" && (e.actor === bizId || (w.business && String(e.text||"").includes(w.business.name))));
+  const lastId = impacts.length ? impacts[impacts.length-1].id : null;
+  if (lastId != null && lastId !== S.lastImpact){
+    const p = $("#cafePulse"); if (p){ p.classList.remove("go"); void p.getBBox(); p.classList.add("go"); }
+  }
+  S.lastImpact = lastId;
+}
+
+// ---------- header / feed / kpis ----------
+function renderHeader(){
+  const w = S.world;
+  const online = S.worker == null ? (w && typeof w.worker_online === "boolean" ? w.worker_online : null) : S.worker;
+  const pill = $("#workerPill");
+  pill.innerHTML = online == null ? `<span class="dot unk"></span><span>worker: unknown</span>` : online ? `<span class="dot"></span><span>worker online</span>` : `<span class="dot off"></span><span>worker offline</span>`;
+  $("#cityWrap").classList.toggle("offline", online === false);
+  $("#offBanner").classList.toggle("show", online === false);
+  $("#wfStatus").textContent = w && w.workflow_status ? w.workflow_status : (w && "workflow_status" in w ? "none" : "pending integration");
+  $("#policyLine").textContent = w && w.policy ? w.policy.summary || "" : (S.sim ? "" : "enter a simulation id above");
+  const m = w && w.metrics;
+  $("#periodLine").textContent = m && m.periods_completed != null ? `periods completed: ${m.periods_completed}` : "";
+}
+function renderFeed(){
+  const w = S.world, el = $("#feed");
+  if (!w || !w.exists){ el.innerHTML = `<li class="muted">${S.sim ? (w ? "No simulation with this id yet." : "Loading…") : "No simulation selected."}</li>`; return; }
+  const kc = {policy:"lav", decision:"blue", impact:"terra", report:"sage"};
+  el.innerHTML = (w.events || []).slice().reverse().map(e => `<li><span class="p">P${esc(e.period)}</span><span><span class="badge ${kc[e.kind]||"grey"}">${esc(e.kind)}</span> ${esc(e.text)}</span></li>`).join("") || `<li class="muted">No events yet.</li>`;
+}
+function renderKpis(){
+  const w = S.world, m = w && w.metrics, el = $("#kpis");
+  if (!m){ el.innerHTML = `<span class="pending">metrics pending</span>`; return; }
+  const b = w.business || {};
+  const items = [
+    [money(m.business_revenue_change), "café revenue change / wk"],
+    [String(m.citizens_changed_transport ?? "–"), "citizens changed transport"],
+    [String(m.transactions_applied ?? "–"), "ledger transactions applied"],
+    [String(m.duplicate_effects ?? "–"), "duplicate effects"],
+    [m.reconciliation ? (m.reconciliation.ok ? "OK" : "MISMATCH") : "–", "ledger reconciliation"],
+    [money(b.revenue), (b.name || "business") + " revenue / wk"],
+  ];
+  el.innerHTML = items.map(([v,l]) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
+}
+
+// ---------- tabs ----------
+const TABS = [["city","City"],["citizens","Citizens"],["hall","City Hall"],["pulse","Society Pulse"],["archive","Policy Archive"],["ripple","Ripple Map"],["obs","Observatory"],["recovery","Recovery"]];
+function renderTabs(){
+  $("#tabs").innerHTML = TABS.map(([k,l]) => `<button class="tab${S.tab===k?" on":""}" data-tab="${k}">${l}</button>`).join("");
+  $("#tabs").querySelectorAll("button").forEach(b => b.onclick = () => { S.tab = b.dataset.tab; renderTabs(); renderPanel(true); if (S.tab === "hall") loadPolicies(); });
+}
+function needWorld(){ return S.world && S.world.exists ? null : `<p class="muted">${S.sim ? "Waiting for simulation data…" : "Enter a simulation id to begin."}</p>`; }
+
+function panelCity(){
+  const w = S.world;
+  let h = `<h2>City overview</h2>`;
+  if (w && w.exists){
+    h += `<p class="small" style="margin-top:0">${esc(w.policy && w.policy.summary)}</p>`;
+    h += `<h3>Residents now</h3><ul class="list">` + (w.citizens||[]).map((c,i) => { const a = activityOf(c,w); return `<li data-cit="${esc(c.id)}"><span class="sw" style="background:${c.color||PAL[i%PAL.length]}"></span><span style="flex:1"><b>${esc(c.name)}</b> <span class="muted small">${esc(c.neighborhood||"")}</span></span><span class="badge ${a.derived?"grey":"blue"}">${esc(human(a.a))}${a.derived?" · derived":""}</span></li>`; }).join("") + `</ul>`;
+    if (!(w.citizens||[]).some(c => c.activity)) h += `<p class="small muted">Live activity: <span class="pending">pending integration</span> (positions derived from the latest events)</p>`;
+  } else h += needWorld();
+  h += `<h3>Dev status ${S.dev && S.dev.updated ? `<span class="muted small">updated ${esc(S.dev.updated)}</span>` : ""}</h3>`;
+  if (S.dev && S.dev.modules){
+    const cls = {done:"sage", in_progress:"blue", pending:"grey", blocked:"terra"};
+    h += `<ul class="devlist">` + S.dev.modules.map(m => `<li><span class="badge ${cls[m.state]||"grey"}">${esc(human(m.state))}</span><span><b>${esc(m.name)}</b><br><span class="muted small">${esc(m.note||"")}</span></span></li>`).join("") + `</ul>`;
+  } else h += `<span class="pending">dev status unavailable</span>`;
+  return h;
+}
+function panelCitizens(){
+  if (needWorld()) return `<h2>Citizens</h2>` + needWorld();
+  return `<h2>Citizens</h2><input type="text" id="citSearch" placeholder="Search by name, job, neighborhood…" style="width:100%" value="${esc(S.search)}"><ul class="list" id="citList" style="margin-top:8px"></ul>`;
+}
+function fillCitList(){
+  const el = $("#citList"); if (!el || !S.world) return;
+  const q = S.search.toLowerCase();
+  const cits = (S.world.citizens||[]).map((c,i)=>[c,i]).filter(([c]) => !q || [c.name, c.neighborhood, c.employer, c.baseline && c.baseline.occupation].join(" ").toLowerCase().includes(q));
+  el.innerHTML = cits.map(([c,i]) => { const d = latestDecision(c); return `<li data-cit="${esc(c.id)}"><span class="sw" style="background:${c.color||PAL[i%PAL.length]}"></span><span style="flex:1"><b>${esc(c.name)}</b><br><span class="muted small">${esc((c.baseline&&c.baseline.occupation)||c.employer)} · ${esc(c.neighborhood||"")}</span></span>${d && d.decision ? `<span class="badge">${esc(human(d.decision.action))}</span>` : ""}</li>`; }).join("") || `<li class="muted">No matches.</li>`;
+}
+function panelHall(){
+  let h = `<h2>City Hall</h2><h3>Policy library</h3>`;
+  if (S.policiesStatus === 404 || S.policiesStatus === "err") h += `<span class="pending">pending integration</span> <span class="muted small">/api/policies not available yet</span>`;
+  else if (!S.policies) h += `<p class="muted small">Loading…</p>`;
+  else {
+    const list = Array.isArray(S.policies) ? S.policies : (S.policies.policies || []);
+    h += list.length ? list.map(policyCard).join("") : `<p class="muted small">Library is empty.</p>`;
+  }
+  h += `<h3>Propose a policy</h3><p class="small muted" style="margin-top:0">The policymaker drafts a structured proposal. Nothing is applied until approved, and approval only affects a new simulation branch.</p>
+  <textarea id="propText" rows="3" style="width:100%" placeholder="e.g. Make Muni free for riders under 19"></textarea>
+  <div class="row" style="margin-top:8px"><button id="propGo">Draft proposal</button><span class="small muted" id="propMsg">${esc(S.proposeMsg)}</span></div>`;
+  if (S.proposal){
+    h += `<div class="proposal">${esc(JSON.stringify(S.proposal, null, 2))}</div>
+    <div class="row" style="margin-top:8px"><button class="sage" id="apprGo">Approve</button><button class="ghost" id="rejGo">Reject</button></div>`;
+  }
+  return h;
+}
+function policyCard(p){
+  const kc = {approved:"sage", hypothetical:"lav", informational:"blue"};
+  return `<div class="dec"><div class="row" style="justify-content:space-between"><b>${esc(p.title || p.id)}</b><span class="badge ${kc[p.kind]||"grey"}">${esc(p.kind||"")}</span></div>
+  <div class="small muted">${esc(p.status_text||"")}${p.effective ? " · effective " + esc(p.effective) : ""}</div>
+  ${p.parameters ? `<div class="mono" style="margin-top:4px">${esc(Object.entries(p.parameters).map(([k,v])=>k+": "+v).join(" · "))}</div>` : ""}
+  ${(p.sources||[]).length ? `<div class="small" style="margin-top:4px">${p.sources.map(u=>`<a href="${esc(u)}" target="_blank" rel="noopener">source</a>`).join(" · ")}</div>` : ""}
+  ${p.simplifications ? `<div class="small muted" style="margin-top:4px">Simplifications: ${esc(p.simplifications)}</div>` : ""}</div>`;
+}
+function bar(label, before, after, fmt){
+  const max = Math.max(Math.abs(before||0), Math.abs(after||0), 1);
+  const d = (after||0) - (before||0);
+  return `<div class="ind"><div class="row"><span>${esc(label)}</span><span class="muted">${fmt(before)} → <b style="color:var(--ink)">${fmt(after)}</b> <span class="${d<0?"badge terra":d>0?"badge sage":"badge grey"}">${d>0?"+":""}${fmt(d)}</span></span></div>
+  <div class="bar" style="margin-top:4px"><i style="width:${Math.abs(before||0)/max*100}%;background:#DCD3EF"></i></div>
+  <div class="bar" style="margin-top:3px"><i style="width:${Math.abs(after||0)/max*100}%;background:var(--lav)"></i></div></div>`;
+}
+function panelPulse(){
+  if (needWorld()) return `<h2>Society Pulse</h2>` + needWorld();
+  const w = S.world, p = w.pulse, m = w.metrics || {};
+  let h = `<h2>Society Pulse</h2>`;
+  if (p){
+    if (p.wellbeing_index) h += `<div class="kpi" style="margin-bottom:8px"><span>wellbeing index · period ${esc(p.period)}</span><div class="big">${esc(Number(p.wellbeing_index.value).toFixed(2))}</div><span>${esc(p.wellbeing_index.formula||"")}</span><br><span>Limitations: ${esc(p.wellbeing_index.limitations||"")}</span></div>`;
+    Object.entries(p.indicators||{}).forEach(([k,v]) => { if (v && typeof v === "object" && "before" in v) h += bar(human(k), v.before, v.after, money); });
+    if (p.hardship) h += `<h3>Hardship</h3><p class="small">${esc(p.hardship.count)} citizen(s)${(p.hardship.citizens||[]).length ? ": " + esc(p.hardship.citizens.join(", ")) : ""}</p>`;
+    if ((p.alerts||[]).length) h += `<h3>Alerts</h3>` + p.alerts.map(a => `<div class="dec">${esc(a.text)}<div class="mono muted">${esc((a.evidence_txn_ids||[]).join(", "))}</div></div>`).join("");
+    return h;
+  }
+  h += `<p class="small muted" style="margin-top:0">Society Pulse object: <span class="pending">pending integration</span>. Showing weekly metrics from the simulation instead.</p>`;
+  Object.entries(m).forEach(([k,v]) => { if (v && typeof v === "object" && "before" in v) h += bar(human(k), v.before, v.after, money); });
+  if (m.weekly_balance){
+    h += `<h3>Weekly balance per citizen</h3>`;
+    const cits = w.citizens || [];
+    h += `<table><tr><th>Citizen</th><th style="text-align:right">left over / wk</th></tr>` + Object.entries(m.weekly_balance).map(([id,v]) => { const c = cits.find(x=>x.id===id); return `<tr><td>${esc(c?c.name:id)}</td><td style="text-align:right;${v<50?"color:#A4502F;font-weight:650":""}">${money(v)}</td></tr>`; }).join("") + `</table>`;
+  }
+  h += `<h3>Needing assistance</h3><p class="small">${(m.citizens_needing_assistance||[]).length ? esc(m.citizens_needing_assistance.join(", ")) : "None flagged."}</p>`;
+  if (m.assumptions) h += `<p class="small muted">${esc(m.assumptions)}</p>`;
+  return h;
+}
+function panelArchive(){
+  if (needWorld()) return `<h2>Policy Archive</h2>` + needWorld();
+  const w = S.world;
+  let h = `<h2>Policy Archive</h2><h3>Policies in this simulation</h3>`;
+  if (Array.isArray(w.policies)) h += w.policies.length ? w.policies.map(policyCard).join("") : `<p class="small muted">None recorded.</p>`;
+  else {
+    h += `<span class="pending">pending integration</span>`;
+    if (w.policy) h += `<div class="dec"><b>${esc(w.policy.version||"policy")}</b><div class="small">${esc(w.policy.summary)}</div><div class="mono">${w.policy.fare_old!=null?`fare ${money(w.policy.fare_old)} → ${money(w.policy.fare_new)}`:""}</div></div>`;
+  }
+  const evs = (w.events||[]).filter(e => e.kind === "policy");
+  h += `<h3>Policy events</h3>` + (evs.length ? evs.map(e => `<div class="dec"><span class="badge">P${esc(e.period)}</span> <b>${esc(e.actor)}</b><div class="small">${esc(e.text)}</div><div class="mono muted">${esc(e.txn_id)}</div></div>`).join("") : `<p class="small muted">No policy events.</p>`);
+  return h;
+}
+function panelRipple(){
+  if (needWorld()) return `<h2>Ripple Map</h2>` + needWorld();
+  const w = S.world, edges = w.graph || [], chains = w.chains || [];
+  const names = new Set((w.citizens||[]).map(c => c.name));
+  const biz = w.business ? w.business.name : null;
+  const level = n => /policy/i.test(n) ? 0 : names.has(n) ? 2 : (n === biz || edges.some(e => (e.rel==="SPENDS_AT"||e.rel==="WORKS_FOR") && e.target === n)) ? 3 : 1;
+  const nodes = {}; const add = n => { if (!nodes[n]) nodes[n] = { n, l: level(n) }; };
+  edges.forEach(e => { add(e.source); add(e.target); });
+  chains.forEach(c => { add(c.actor); add(c.affected); });
+  // affected citizens downstream of the business go to column 4
+  chains.forEach(c => { if (c.actor === biz && names.has(c.affected)) nodes[c.affected].dup = true; });
+  const cols = [[],[],[],[],[]];
+  Object.values(nodes).forEach(nd => cols[nd.l].push(nd));
+  chains.forEach(c => { if (c.actor === biz && names.has(c.affected)) cols[4].push({ n: c.affected, l: 4, ghost: true }); });
+  const W = 440, colX = [40, 120, 210, 310, 400];
+  const rows = Math.max(...cols.map(c => c.length), 1), H = Math.max(260, rows * 44 + 60);
+  const pos = {};
+  cols.forEach((col, ci) => col.forEach((nd, ri) => { const y = 50 + (ri + 0.5) * ((H - 70) / col.length); nd.x = colX[ci]; nd.y = y; if (!nd.ghost) pos[nd.n] = nd; else pos["ghost:"+nd.n] = nd; }));
+  const short = n => { const s = String(n); if (/policy/i.test(s)) return "Policy"; return s.length > 13 ? s.split(" ")[0] : s; };
+  const relColor = {CHANGES:"#9B8FD0", USES:"#8FB8DE", SPENDS_AT:"#D98262", WORKS_FOR:"#7FA58A", KNOWS:"#C9A0D0"};
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#D98262"/></marker></defs>`;
+  ["policy","transit","people","business","affected"].forEach((t,i) => svg += `<text x="${colX[i]}" y="22" text-anchor="middle" font-size="10" fill="#7A7482" font-weight="600">${t}</text>`);
+  edges.forEach(e => { const a = pos[e.source], b = pos[e.target]; if (!a || !b) return; const mx = (a.x + b.x) / 2;
+    svg += a.l === b.l ? `<path d="M${a.x+8} ${a.y} C${a.x+40} ${a.y} ${b.x+40} ${b.y} ${b.x+8} ${b.y}" stroke="${relColor[e.rel]||"#ccc"}" fill="none" stroke-width="1.4" opacity=".8"/>`
+      : `<path d="M${a.x} ${a.y} C${mx} ${a.y} ${mx} ${b.y} ${b.x} ${b.y}" stroke="${relColor[e.rel]||"#ccc"}" fill="none" stroke-width="1.4" opacity=".55"/>`; });
+  chains.forEach(c => { const a = pos[c.actor], b = (c.actor === biz && names.has(c.affected)) ? pos["ghost:"+c.affected] : pos[c.affected]; if (!a || !b) return; const mx = (a.x+b.x)/2;
+    svg += `<path d="M${a.x+10} ${a.y} C${mx} ${a.y-14} ${mx} ${b.y-14} ${b.x-12} ${b.y}" stroke="#D98262" fill="none" stroke-width="2.4" marker-end="url(#ar)"/>`;
+    svg += `<text x="${mx}" y="${(a.y+b.y)/2-10}" text-anchor="middle" font-size="9" fill="#A4502F" font-weight="700" style="paint-order:stroke;stroke:#fff;stroke-width:3px">${money(c.amount)}</text>`; });
+  Object.values(pos).forEach(nd => { const fill = ["#EEEBFA","#E7F0F9","#FFFFFF","#FBE9E1","#FBE9E1"][nd.l];
+    svg += `<g><circle cx="${nd.x}" cy="${nd.y}" r="10" fill="${fill}" stroke="${["#9B8FD0","#8FB8DE","#7FA58A","#D98262","#D98262"][nd.l]}" stroke-width="2"/><text x="${nd.x}" y="${nd.y+22}" text-anchor="middle" font-size="10" font-weight="600" fill="#3A3442" style="paint-order:stroke;stroke:#fff;stroke-width:3px">${esc(short(nd.n))}</text></g>`; });
+  svg += `</svg>`;
+  let h = `<h2>Ripple Map</h2><p class="small muted" style="margin-top:0">Graph edges from Relate; coral arrows are causal chains recorded by the simulation.</p>${edges.length ? "" : `<span class="pending">graph pending</span>`}${svg}`;
+  h += `<div class="chips" style="margin:6px 0">${Object.entries(relColor).map(([k,c])=>`<span class="badge grey"><span style="color:${c}">●</span> ${k}</span>`).join("")}</div>`;
+  h += `<h3>Causal chains</h3>` + (chains.length ? chains.map(c => `<div class="dec"><b>${esc(c.actor)}</b> → ${esc(human(c.decision))} <span class="badge">P${esc(c.period)}</span><br>${esc(human(c.impact))} <b style="color:#A4502F">${money(c.amount)}</b> on <b>${esc(c.affected)}</b>${(c.later_decisions||[]).length ? `<br><span class="muted small">then: ${esc(c.later_decisions.map(human).join(", "))}</span>` : ""}</div>`).join("") : `<p class="small muted">No chains yet.</p>`);
+  return h;
+}
+function panelObs(){
+  if (needWorld()) return `<h2>Observatory</h2>` + needWorld();
+  const w = S.world;
+  const nasiko = w.nasiko_connected || w.traces_connected;
+  let h = `<h2>Observatory</h2><div class="row" style="margin-bottom:8px">${nasiko ? `<span class="badge sage">Nasiko traces: connected</span>` : `<span class="badge grey">Nasiko traces: not connected</span>`}</div>`;
+  h += `<h3>Activity attempts</h3><table><tr><th>Actor</th><th>Activity</th><th>P</th><th>pid</th><th>Outcome</th></tr>` + (w.attempts||[]).map(a => `<tr><td>${esc(a.actor)}</td><td class="mono">${esc(a.activity)}</td><td>${esc(a.period)}</td><td class="mono">${esc(a.pid)}</td><td><span class="badge ${a.outcome==="completed"?"sage":a.outcome==="reconciled"?"terra":"grey"}">${esc(a.outcome)}</span></td></tr>`).join("") + `</table>`;
+  h += `<h3>Token usage per decision</h3><table><tr><th>Citizen</th><th>Period</th><th>Mode</th><th>Tokens</th></tr>`;
+  let total = 0, any = false;
+  (w.citizens||[]).forEach(c => (c.decisions||[]).forEach(d => { const meta = (d.decision && d.decision._meta) || {}; const tu = meta.token_usage;
+    let t = "none"; if (tu){ any = true; const n = typeof tu === "number" ? tu : (tu.total_tokens ?? ((tu.prompt_tokens||0)+(tu.completion_tokens||0))); total += Number(n)||0; t = String(n); }
+    h += `<tr><td>${esc(c.name)}</td><td>${esc(d.period)}</td><td>${meta.mode === "test-mode" ? `<span class="badge terra">test-mode rule, not AI</span>` : esc(meta.mode || "–")}</td><td class="mono">${esc(t)}</td></tr>`; }));
+  h += `</table><p class="small muted">${any ? `Total tokens: <b>${total}</b>` : "No LLM token usage recorded (decisions so far are test-mode rules)."}</p>`;
+  return h;
+}
+function recoveryStats(w){
+  const at = w.attempts || [];
+  const groups = {};
+  at.forEach(a => { const k = a.period + "|" + a.actor + "|" + a.activity; (groups[k] = groups[k] || []).push(a); });
+  const multi = Object.entries(groups).filter(([k,v]) => v.filter(a => a.outcome === "started").length > 1);
+  const txns = new Set(); (w.citizens||[]).forEach(c => (c.decisions||[]).forEach(d => txns.add(d.txn_id)));
+  return { completed: at.filter(a => a.outcome === "completed").length, multi, reconciled: at.filter(a => a.outcome === "reconciled").length, txns: txns.size, pids: [...new Set(at.map(a => a.pid))] };
+}
+function panelRecovery(){
+  const w = S.world;
+  const online = S.worker;
+  let h = `<h2>Recovery Control Room</h2>
+  <div class="kpi" style="display:flex;align-items:center;gap:12px;margin-bottom:10px"><span class="dot ${online==null?"unk":online?"":"off"}" style="width:14px;height:14px"></span><div><div style="font-size:17px;font-weight:700">${online==null?"Worker status unknown":online?"Worker online":"Worker offline"}</div><span>polled every second from /api/worker${online===false?" · state is preserved in the durable store":""}</span></div></div>`;
+  if (w && w.exists){
+    const r = recoveryStats(w), m = w.metrics || {};
+    h += `<div class="stat">
+      <div>Diagrid instance id</div><div class="mono">${esc(w.instance_id || w.id)}</div>
+      <div>Workflow status</div><div>${w.workflow_status ? esc(w.workflow_status) : `<span class="pending">pending integration</span>`}</div>
+      <div>Completed activities</div><div>${r.completed}</div>
+      <div>Activities with &gt;1 attempt</div><div>${r.multi.length}${r.multi.length ? ` <span class="muted small">(${esc(r.multi.map(([k])=>{const p=k.split("|");return "P"+p[0]+" "+p[1];}).join(", "))})</span>` : ""}</div>
+      <div>Reconciled attempts</div><div>${r.reconciled}</div>
+      <div>Worker processes seen (pid)</div><div class="mono">${esc(r.pids.join(", "))}</div>
+      <div>Unique ledger transactions</div><div>${esc(w.ledger_count ?? r.txns)}</div>
+      <div>Duplicate effects</div><div style="color:${m.duplicate_effects ? "#A4502F" : "#3F6E4C"}">${esc(m.duplicate_effects ?? "–")}</div>
+      <div>Reconciliation</div><div>${m.reconciliation ? (m.reconciliation.ok ? `<span class="badge sage">ok</span>` : `<span class="badge terra">mismatch</span>`) : "–"}</div>
+    </div>`;
+  } else h += needWorld();
+  h += `<h3>Start simulation with crash</h3><div class="row"><input type="text" id="startId" placeholder="new simulation id" style="flex:1" value="${esc(S.startId||"")}"><button id="startGo">Start (crash priya)</button></div><p class="small muted" id="startMsg">${esc(S.startMsg)}</p>
+  <h3>Dev only</h3><div class="row"><button class="terra" id="killGo">Kill worker</button><span class="small muted" id="crashMsg">${esc(S.crashMsg)}</span></div>`;
+  return h;
+}
+const PANELS = { city: panelCity, citizens: panelCitizens, hall: panelHall, pulse: panelPulse, archive: panelArchive, ripple: panelRipple, obs: panelObs, recovery: panelRecovery };
+function renderPanel(force){
+  // City Hall keeps its form between polls unless forced
+  if (!force && (S.tab === "hall")) return;
+  if (!force && S.tab === "citizens" && $("#citSearch")){ fillCitList(); return; }
+  if (!force && S.tab === "recovery" && document.activeElement && document.activeElement.id === "startId") return;
+  const panel = $("#panel"); const st = panel.scrollTop;
+  panel.innerHTML = PANELS[S.tab]();
+  panel.scrollTop = st;
+  bindPanel();
+}
+function bindPanel(){
+  $("#panel").querySelectorAll("[data-cit]").forEach(li => li.onclick = () => openDrawer(li.dataset.cit));
+  const cs = $("#citSearch"); if (cs){ cs.oninput = () => { S.search = cs.value; fillCitList(); bindPanel(); }; fillCitListOnce(); }
+  const pg = $("#propGo"); if (pg) pg.onclick = propose;
+  const ag = $("#apprGo"); if (ag) ag.onclick = () => decide(true);
+  const rg = $("#rejGo"); if (rg) rg.onclick = () => decide(false);
+  const kg = $("#killGo"); if (kg) kg.onclick = kill;
+  const sg = $("#startGo"); if (sg) sg.onclick = startSim;
+}
+function fillCitListOnce(){ const el = $("#citList"); if (el && !el.children.length){ fillCitList(); $("#citList").querySelectorAll("[data-cit]").forEach(li => li.onclick = () => openDrawer(li.dataset.cit)); } }
+
+// ---------- actions ----------
+async function loadPolicies(){
+  try { const r = await getJSON("/api/policies"); S.policiesStatus = r.ok ? 200 : r.status; S.policies = r.ok ? r.body : null; }
+  catch(e){ S.policiesStatus = "err"; }
+  if (S.tab === "hall"){ const t = $("#propText"); const keep = t ? t.value : ""; renderPanel(true); const t2 = $("#propText"); if (t2) t2.value = keep; }
+}
+async function propose(){
+  const text = ($("#propText").value || "").trim(); if (!text) return;
+  S.proposeMsg = "Drafting…"; $("#propMsg").textContent = S.proposeMsg;
+  try {
+    const r = await post("/api/policy/propose", { text });
+    if (r.status === 404){ S.proposeMsg = "pending integration (endpoint not available yet)"; S.proposal = null; }
+    else if (!r.ok){ S.proposeMsg = "Error " + r.status + (r.body && r.body.detail ? ": " + r.body.detail : ""); S.proposal = null; }
+    else { S.proposal = (r.body && r.body.proposal) || r.body; S.proposeMsg = "Draft ready. Not applied."; }
+  } catch(e){ S.proposeMsg = "Could not reach the server."; }
+  const keep = $("#propText").value; renderPanel(true); $("#propText").value = keep;
+}
+async function decide(ok){
+  if (!ok){ S.proposal = null; S.proposeMsg = "Rejected. Nothing was recorded."; renderPanel(true); return; }
+  try {
+    const r = await post("/api/policy/approve", { sim: S.sim, proposal: S.proposal });
+    S.proposeMsg = r.status === 404 ? "Approve: pending integration" : r.ok ? "Approved. It takes effect only when a new simulation branch starts." : "Error " + r.status;
+    if (r.ok) S.proposal = null;
+  } catch(e){ S.proposeMsg = "Could not reach the server."; }
+  renderPanel(true);
+}
+async function kill(){
+  if (!confirm("Kill the worker process? (dev only) The durable workflow should resume when it restarts.")) return;
+  S.crashMsg = "Sending…"; renderPanel(true);
+  try { const r = await post("/api/crash", {}); S.crashMsg = (r.ok ? "Result: " : "Error " + r.status + ": ") + JSON.stringify(r.body); }
+  catch(e){ S.crashMsg = "Request failed (the worker may already be down): " + e.message; }
+  renderPanel(true);
+}
+async function startSim(){
+  const id = ($("#startId").value || "").trim(); S.startId = id; if (!id){ S.startMsg = "Enter an id first."; renderPanel(true); return; }
+  S.startMsg = "Starting…"; renderPanel(true);
+  try { const r = await post("/api/start", { id, crash_citizen: "priya" }); S.startMsg = (r.ok ? "Result: " : "Error " + r.status + ": ") + JSON.stringify(r.body);
+    if (r.ok){ $("#simInput").value = id; } }
+  catch(e){ S.startMsg = "Request failed: " + e.message; }
+  renderPanel(true);
+}
+
+// ---------- drawer ----------
+function md(src){
+  const inline = t => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*(.+?)\*/g, "<i>$1</i>");
+  let out = "", inList = false;
+  String(src || "").split(/\r?\n/).forEach(line => {
+    const l = line.trim();
+    if (/^[-*] /.test(l)){ if (!inList){ out += "<ul>"; inList = true; } out += "<li>" + inline(l.slice(2)) + "</li>"; return; }
+    if (inList){ out += "</ul>"; inList = false; }
+    const m = l.match(/^(#{1,3}) (.*)/);
+    if (m) out += `<h${m[1].length+1}>${inline(m[2])}</h${m[1].length+1}>`;
+    else if (l) out += "<p>" + inline(l) + "</p>";
+  });
+  if (inList) out += "</ul>";
+  return out;
+}
+function openDrawer(id){ S.drawer = id; renderDrawer(); $("#drawer").classList.add("open"); }
+$("#drawerX").onclick = () => { S.drawer = null; $("#drawer").classList.remove("open"); };
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("#drawerX").click(); });
+function renderDrawer(){
+  if (!S.drawer || !S.world) return;
+  const cits = S.world.citizens || [], i = cits.findIndex(c => c.id === S.drawer), c = cits[i];
+  if (!c){ $("#drawerBody").innerHTML = `<p class="muted">Citizen not found.</p>`; return; }
+  const color = c.color || PAL[i % PAL.length];
+  const act = activityOf(c, S.world);
+  const goals = (String(c.identity_md||"").match(/\*\*Goals:\*\*\s*(.*)/) || [])[1];
+  const wb = S.world.metrics && S.world.metrics.weekly_balance ? S.world.metrics.weekly_balance[c.id] : null;
+  const conns = (c.connections || []).filter(k => ["USES","WORKS_FOR","SPENDS_AT","KNOWS"].includes(k.rel));
+  let h = `<div class="row" style="gap:14px;margin-bottom:8px"><svg width="54" height="64" viewBox="-20 -42 40 50"><g>${personSVG(c, color)}</g></svg>
+    <div><div style="font-size:20px;font-weight:700;letter-spacing:-.01em">${esc(c.name)}</div><div class="muted small">${esc((c.baseline&&c.baseline.occupation)||c.employer)} · ${esc(c.neighborhood||"")}${c.baseline&&c.baseline.age?" · "+esc(c.baseline.age):""}</div>
+    <div style="margin-top:4px"><span class="badge blue">${esc(human(act.a))}${act.derived?" · derived":""}</span> ${c.cohort?`<span class="badge grey">represents ${esc(c.cohort)} people</span>`:""}</div></div></div>`;
+  h += `<h3>Financial state (weekly)</h3><div class="stat">
+    <div>Income</div><div>${money(c.weekly_income)}</div><div>Fixed expenses</div><div>${money(c.fixed)}</div>
+    <div>Muni trips</div><div>${esc(c.trips)}</div><div>Café spend</div><div>${money(c.cafe_spend)}</div>
+    <div>Savings contribution</div><div>${money(c.savings_contrib)}</div><div>Savings balance</div><div>${money(c.savings_balance)}</div>
+    ${wb!=null?`<div>Left over after all costs</div><div>${money(wb)}</div>`:""}
+    <div>Transport options</div><div>${esc((c.options||[]).join(", "))}</div>
+    <div>Needs assistance</div><div>${c.needs_assistance ? "yes" : "no"}</div></div>`;
+  if (goals) h += `<h3>Goals</h3><p class="small" style="margin:0">${esc(goals)}</p>`;
+  h += `<h3>Decisions</h3>` + ((c.decisions||[]).slice().reverse().map(d => { const dd = d.decision || {}, meta = dd._meta || {}; const tu = meta.token_usage;
+    return `<div class="dec"><div class="row" style="justify-content:space-between"><b>${esc(human(dd.action))}</b><span class="badge">P${esc(d.period)}</span></div>
+    <div class="row" style="flex-wrap:wrap;margin:4px 0"><span class="badge ${d.status==="applied"?"sage":"grey"}">${esc(d.status)}</span>${meta.mode==="test-mode"?`<span class="badge terra">test-mode rule, not AI</span>`:`<span class="badge lav">${esc(meta.mode||"mode unknown")}</span>`}<span class="badge grey">tokens: ${tu ? esc(typeof tu==="object" ? (tu.total_tokens ?? JSON.stringify(tu)) : tu) : "none"}</span></div>
+    <div class="small muted">${esc(dd.reasoning||"")}</div>
+    <div class="small">${["muni_trips_change","cafe_spend_change","savings_change"].filter(k=>k in dd).map(k=>`${human(k)}: <b>${esc(dd[k])}</b>`).join(" · ")}</div>
+    <div class="mono muted" style="margin-top:3px">txn ${esc(d.txn_id)}</div></div>`; }).join("") || `<p class="small muted">No decisions yet.</p>`);
+  h += `<h3>Connections</h3><div class="chips">` + (conns.map(k => `<span class="badge ${k.rel==="WORKS_FOR"?"sage":k.rel==="SPENDS_AT"?"terra":k.rel==="USES"?"blue":"lav"}">${esc(k.rel)} · ${esc(k.other)}</span>`).join("") || `<span class="muted small">none</span>`) + `</div>`;
+  h += `<h3>Memories</h3>` + ((c.memories||[]).length ? `<ul class="small" style="padding-left:18px;margin:0">${c.memories.map(m => `<li>${esc(m)}</li>`).join("")}</ul>` : `<p class="small muted">None yet.</p>`);
+  h += `<h3>Identity</h3><div class="md small">${md(c.identity_md)}</div>`;
+  $("#drawerBody").innerHTML = h;
+}
+
+// ---------- polling ----------
+function renderAll(){
+  if (!S.cityDrawnFor || S.cityDrawnFor !== cafeZoneName(S.world)) drawCity(S.world);
+  renderHeader(); renderFeed(); renderKpis(); renderCitizens(); renderPanel(false); if (S.drawer) renderDrawer();
+}
+async function pollWorld(){
+  if (!S.sim){ S.world = null; renderAll(); return; }
+  try {
+    const r = await getJSON("/api/world/" + encodeURIComponent(S.sim));
+    if (r.ok && r.body){ const str = JSON.stringify(r.body); if (str !== S.worldStr){ S.worldStr = str; S.world = r.body; renderAll(); } }
+  } catch(e){ /* keep last known state */ }
+}
+async function pollWorker(){
+  try { const r = await getJSON("/api/worker"); const v = r.ok && r.body ? !!r.body.online : null; if (v !== S.worker){ S.worker = v; renderHeader(); if (S.tab === "recovery" ) renderPanel(false); } }
+  catch(e){ if (S.worker !== null){ S.worker = null; renderHeader(); } }
+}
+async function pollDev(){
+  try { const r = await getJSON("/api/devstatus"); if (r.ok){ const changed = JSON.stringify(r.body) !== JSON.stringify(S.dev); S.dev = r.body; if (changed && S.tab === "city") renderPanel(false); } } catch(e){}
+}
+renderTabs(); drawCity(null); renderAll();
+pollWorld(); pollWorker(); pollDev();
+setInterval(pollWorld, 1500); setInterval(pollWorker, 1000); setInterval(pollDev, 10000);
+})();
+</script>
+</body>
+</html>

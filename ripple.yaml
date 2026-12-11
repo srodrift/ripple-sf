@@ -1,0 +1,14 @@
+version: 1
+common:
+  appLogDestination: console
+  enableAppHealthCheck: false
+apps:
+  - appID: ripple
+    appPort: 0
+    appDirPath: .
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "5002"]
+    appProtocol: http
+    logLevel: info
+    appLogDestination: console
+    env:
+      RIPPLE_ENABLE_FAULT_INJECTION: "1"   # local dev only; never set in a deployed environment

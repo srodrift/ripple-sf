@@ -1,0 +1,60 @@
+{
+ "updated": "13:55",
+ "modules": [
+  {
+   "name": "Diagrid durable workflow (RIPPLE)",
+   "state": "done",
+   "note": "ripple-demo-1330 COMPLETED on Diagrid after a real worker kill; priya reconciled; 0 duplicates"
+  },
+  {
+   "name": "Crash after commit + idempotent ledger",
+   "state": "done",
+   "note": "verified locally without Diagrid (test-mode rule)"
+  },
+  {
+   "name": "Real CrewAI citizens",
+   "state": "done",
+   "note": "ripple-demo-1330: all decisions mode=crewai, OpenAI token usage logged"
+  },
+  {
+   "name": "Relate graph propagation",
+   "state": "done",
+   "note": "WORKS_FOR / SPENDS_AT Cypher queries verified locally"
+  },
+  {
+   "name": "City frontend",
+   "state": "in_progress",
+   "note": "immersive game view being built; classic view at /classic"
+  },
+  {
+   "name": "Policy library, City Hall, Society Pulse",
+   "state": "done",
+   "note": "policies verified vs official SFMTA / SF.gov pages; 8/8 tests pass"
+  },
+  {
+   "name": "Nasiko telemetry",
+   "state": "blocked",
+   "note": "OTLP export code exists; no Nasiko endpoint yet"
+  },
+  {
+   "name": "UI server separate from worker",
+   "state": "done",
+   "note": "localhost:3000; serves state while the worker is offline"
+  },
+  {
+   "name": "Go Live fallback",
+   "state": "pending",
+   "note": "relate fix needs a green rerun"
+  },
+  {
+   "name": "Stacked policies (fare -> min wage $21 -> transit subsidy)",
+   "state": "done",
+   "note": "verified locally in test-mode; ledger reconciles, 0 duplicates"
+  },
+  {
+   "name": "Policy Lab + Society Health Monitor",
+   "state": "done",
+   "note": "actual / hypothetical / stress presets; threshold alerts with evidence + Relate-traced policies; approve -> new branch"
+  }
+ ]
+}

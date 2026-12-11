@@ -1,0 +1,4 @@
+[13:25:54] Diagrid authenticated: Organization: bird-yarael-poof
+[13:25:55] Workflow instance ID: ripple-demo-1340   (crash armed after priya's period-1 transaction commits)
+[13:25:55] Starting worker (run1): uv run diagrid dev run -f ripple.yaml --project ripple --approve
+[13:30:08] FAIL: worker did not come up (see worker-run1.log)

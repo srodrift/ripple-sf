@@ -1,0 +1,552 @@
+/* RIPPLE game view. Renders ONLY data returned by /api/*. */
+(function(){
+const A = window.RippleArt;
+const $ = s => document.querySelector(s);
+const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = (v, sign) => v==null||isNaN(v) ? '–' : (sign && v>0?'+':'') + (v<0?'-':'') + '$' + Math.abs(+v).toLocaleString(undefined,{maximumFractionDigits:2});
+function parseMaybe(v, dflt){
+  if (v==null) return dflt;
+  if (typeof v !== 'string') return v;
+  try { return JSON.parse(v); } catch(e) {}
+  try { return JSON.parse(v.replace(/'/g,'"').replace(/\bTrue\b/g,'true').replace(/\bFalse\b/g,'false').replace(/\bNone\b/g,'null')); } catch(e) {}
+  return dflt;
+}
+function store(k, v){ try { if (v===undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch(e) { return null; } }
+
+const qs = new URLSearchParams(location.search);
+let SIM = qs.get('sim') || store('ripple.sim') || 'ripple-demo-1330';
+let world = null, workerOnline = null, monitor = null, labOpts = null, devstatus = null;
+let selected = {type:'overview'};
+let followId = '';
+let positions = {};      // id -> {x,y}
+let prevActivity = {};
+let seenEvents = new Set(), firstLoad = true;
+let wasInterrupted = false, recShownAt = 0;
+let cityState = {proposal:null, rec:null, branch:null, msg:''};
+const view = {s:1, tx:0, ty:0};
+
+/* ---------- boot ---------- */
+$('#world').innerHTML = A.buildScene();
+$('#simid').value = SIM;
+$('#simid').addEventListener('change', e => switchSim(e.target.value.trim()));
+function switchSim(id){
+  if (!id) return; SIM = id; store('ripple.sim', id); $('#simid').value = id;
+  try { history.replaceState(null, '', '?sim=' + encodeURIComponent(id)); } catch(e) {}
+  world = null; monitor = null; seenEvents = new Set(); firstLoad = true; prevActivity = {};
+  pollWorld(); pollMonitor();
+}
+
+/* ---------- pan / zoom ---------- */
+const wrap = $('#worldwrap'), wel = $('#world');
+function applyView(){ wel.style.transform = `translate(${view.tx}px,${view.ty}px) scale(${view.s})`; }
+function fit(){
+  const r = wrap.getBoundingClientRect();
+  const s = Math.min(r.width / A.W, r.height / A.H);
+  view.s = s; view.tx = (r.width - A.W*s)/2; view.ty = (r.height - A.H*s)/2; applyView();
+}
+function zoomAt(f, cx, cy){
+  const r = wrap.getBoundingClientRect(); cx = cx ?? r.width/2; cy = cy ?? r.height/2;
+  const ns = Math.max(0.3, Math.min(3, view.s * f));
+  view.tx = cx - (cx - view.tx) * ns / view.s; view.ty = cy - (cy - view.ty) * ns / view.s; view.s = ns; applyView();
+}
+function centerOn(x, y, s){
+  const r = wrap.getBoundingClientRect(); if (s) view.s = s;
+  view.tx = r.width/2 - x*view.s; view.ty = r.height/2 - y*view.s; applyView();
+}
+$('#zin').onclick = () => zoomAt(1.25); $('#zout').onclick = () => zoomAt(0.8); $('#zfit').onclick = () => { followId=''; $('#follow').value=''; fit(); };
+wrap.addEventListener('wheel', e => { e.preventDefault(); const r = wrap.getBoundingClientRect(); wel.classList.add('nodrag'); zoomAt(e.deltaY < 0 ? 1.1 : 0.9, e.clientX - r.left, e.clientY - r.top); setTimeout(()=>wel.classList.remove('nodrag'), 50); }, {passive:false});
+let drag = null;
+wrap.addEventListener('mousedown', e => { if (e.button) return; drag = {x:e.clientX, y:e.clientY, tx:view.tx, ty:view.ty, moved:false}; });
+window.addEventListener('mousemove', e => { if (!drag) return; const dx = e.clientX-drag.x, dy = e.clientY-drag.y; if (Math.abs(dx)+Math.abs(dy) > 4) { drag.moved = true; wrap.classList.add('drag'); wel.classList.add('nodrag'); } if (drag.moved) { view.tx = drag.tx+dx; view.ty = drag.ty+dy; applyView(); } });
+window.addEventListener('mouseup', () => { setTimeout(()=>{ drag = null; }, 0); wrap.classList.remove('drag'); wel.classList.remove('nodrag'); });
+window.addEventListener('resize', fit);
+fit();
+
+/* ---------- clicks in world ---------- */
+wel.addEventListener('click', e => {
+  if (drag && drag.moved) return;
+  const cz = e.target.closest('.cz'); if (cz) { select({type:'citizen', id:cz.dataset.id}); return; }
+  const room = e.target.closest('.room'); if (room) { select({type:'room', id:room.dataset.room}); }
+});
+function select(s){ selected = s; renderPanel(); markSelection(); }
+function markSelection(){
+  document.querySelectorAll('.room.sel,.cz.sel').forEach(n => n.classList.remove('sel'));
+  if (selected.type==='room') { const n = document.getElementById(selected.id); n && n.classList.add('sel'); }
+  if (selected.type==='citizen') { const n = document.getElementById('cz-'+selected.id); n && n.classList.add('sel'); }
+}
+
+/* ---------- data helpers ---------- */
+function citizens(){ return (world && world.citizens) || []; }
+function cz(id){ return citizens().find(c => c.id===id); }
+function baseline(c){ return parseMaybe(c.baseline, {}) || {}; }
+function decisions(c){ return parseMaybe(c.decisions, []) || []; }
+function memories(c){ return parseMaybe(c.memories, []) || []; }
+function connections(c){ return parseMaybe(c.connections, []) || []; }
+function bizBaseline(){ return parseMaybe(world && world.business && world.business.baseline, {}) || {}; }
+function firstName(c){ return (c.name||c.id).split(' ')[0]; }
+function events(){ return (world && world.events) || []; }
+function metrics(){ return (world && world.metrics) || {}; }
+function phase(){
+  if (!world) return 'starting';
+  const p = world.simulation_phase || 'starting';
+  return p;
+}
+function alertsFor(id){ return ((monitor && monitor.alerts) || []).filter(a => a.entity===id); }
+
+/* ---------- positioning (follows real activity) ---------- */
+const R = A.ROOMS;
+function homeSlot(i){ const uw = R.apartments.w/6; return {x: R.apartments.x + i*uw + uw*0.72, y: A.floorY(R.apartments)}; }
+function computePositions(){
+  const list = citizens(); const pos = {};
+  let cafeN = 0, muniN = 0;
+  const cafeSlots = [80, 165, 250, 335].map(dx => ({x: R.cafe.x + dx, y: A.floorY(R.cafe)}));
+  const counter = [{x:R.cafe.x+R.cafe.w-205,y:A.floorY(R.cafe)-24},{x:R.cafe.x+R.cafe.w-135,y:A.floorY(R.cafe)-24}];
+  let counterN = 0;
+  list.forEach((c, i) => {
+    const b = baseline(c); const act = c.activity || 'home';
+    const emp = b.employer || c.employer;
+    let p, where;
+    if (act==='at_work') {
+      if (emp==='fogline') { p = counter[counterN++ % 2]; where='cafe-staff'; }
+      else if (emp==='hospital') { p = {x:R.hospital.x+R.hospital.w-60, y:A.floorY(R.hospital)}; where='hospital'; }
+      else if (emp==='school') { p = {x:R.school.x+R.school.w-50, y:A.floorY(R.school)}; where='school'; }
+      else if (emp==='self') { p = homeSlot(i); where='home'; }
+      else { p = {x:R.offices.x+170, y:A.floorY(R.offices)}; where='offices'; }
+    } else if (act==='cafe') { p = cafeSlots[cafeN % 4]; if (cafeN>=4) p = {x:p.x+40, y:p.y-8}; cafeN++; where='cafe'; }
+    else if (act==='commuting') { p = {x: R.muni.x + 200 + (muniN++)*95, y: A.floorY(R.muni)}; where='muni'; }
+    else { p = homeSlot(i); where='home'; }
+    pos[c.id] = {x:p.x, y:p.y, where, home:homeSlot(i)};
+  });
+  return pos;
+}
+
+/* ---------- path graph + state machine ----------
+   Waypoints: each floor is a walkway at its floor line; floors connect only through the
+   elevator shaft (x = SHAFT_X). A move between floors = walk to shaft, ride, walk out.
+   Character state is derived ONLY from the backend activity value. */
+const SHAFT_X = 84;
+function stateFor(act, where){
+  if (act==='evaluating' || act==='responding') return 'think';
+  if (act==='at_work') return where==='cafe-staff' ? 'work' : 'idle';
+  if (act==='cafe') return 'sit';
+  if (act==='commuting' || act==='waiting') return 'wait';
+  return 'idle';
+}
+function walkPath(g, from, to){
+  const legs = [];
+  if (Math.abs(from.y - to.y) < 40) legs.push({x:to.x, y:to.y, mode:'walk'});
+  else { legs.push({x:SHAFT_X, y:from.y, mode:'walk'}); legs.push({x:SHAFT_X, y:to.y, mode:'ride'}); legs.push({x:to.x, y:to.y, mode:'walk'}); }
+  const token = (g._tok = (g._tok||0) + 1); let cur = {x:from.x, y:from.y};
+  g._walking = true;
+  const step = i => {
+    if (token !== g._tok) return;
+    if (i >= legs.length) { g._walking = false; g.classList.remove('walking','riding'); g.style.transitionDuration = ''; return; }
+    const L = legs[i]; const dist = Math.hypot(L.x-cur.x, L.y-cur.y);
+    const dur = Math.max(0.3, Math.min(2.4, dist / (L.mode==='ride' ? 260 : 320)));
+    g.classList.toggle('walking', L.mode==='walk'); g.classList.toggle('riding', L.mode==='ride');
+    g.style.transitionDuration = dur + 's'; g.style.transform = `translate(${L.x}px,${L.y}px)`; cur = L;
+    setTimeout(() => step(i+1), dur*1000 + 60);
+  };
+  step(0);
+}
+function whereLabel(c){ const p = positions[c.id]; if (!p) return '–'; return ({'cafe-staff':'Fogline Café (behind counter)', cafe:'Fogline Café (table)', muni:'Muni Station platform', home:`Apartments · ${firstName(c)}'s unit`, hospital:'Hospital (decorative)', school:'School (decorative)', offices:'Offices (decorative)'})[p.where] || p.where; }
+
+/* ---------- render world ---------- */
+function latestDecision(c){ const d = decisions(c); return d.length ? d[d.length-1] : null; }
+function shortAction(d){
+  if (!d) return '';
+  const dd = d.decision || {}; const parts = [];
+  const sg = v => (v>0?'+':'−') + Math.abs(v);
+  if (dd.muni_trips_change) parts.push('Muni ' + sg(dd.muni_trips_change));
+  if (dd.cafe_spend_change) parts.push('café ' + sg(dd.cafe_spend_change).replace(/(\d)/,'$$$1'));
+  if (dd.savings_change) parts.push('save ' + sg(dd.savings_change));
+  let a = parts.length ? parts.join(' · ') : (dd.action || '').replace(/_/g,' ');
+  if (d.status==='rejected') a = '✗ rejected: ' + a;
+  return a.length > 22 ? a.slice(0, 21) + '…' : a;
+}
+function renderWorld(){
+  if (!world) return;
+  const pos = computePositions();
+  const people = $('#people'); const plates = $('#nameplates');
+  const ids = citizens().map(c=>c.id);
+  // remove stale
+  people.querySelectorAll('.cz').forEach(n => { if (!ids.includes(n.dataset.id)) n.remove(); });
+  // home nameplates
+  plates.innerHTML = citizens().map((c,i) => { const h = homeSlot(i); return `<g><rect x="${h.x-118}" y="${A.ROOMS.apartments.y+20}" width="0" height="0"/><text x="${h.x-36}" y="${A.ROOMS.apartments.y+118}" font-size="10" fill="#7a6355" text-anchor="middle" font-weight="700">${esc(firstName(c))}'s home</text></g>`; }).join('');
+  const bubbles = [];
+  citizens().forEach(c => {
+    const p = pos[c.id]; const b = baseline(c);
+    const bal = (metrics().weekly_balance||{})[c.id];
+    const mood = bal!=null && bal < 0 ? 'worried' : 'ok';
+    let g = document.getElementById('cz-'+c.id);
+    const moved = positions[c.id] && (positions[c.id].x!==p.x || positions[c.id].y!==p.y);
+    if (!g) {
+      g = document.createElementNS('http://www.w3.org/2000/svg','g');
+      g.setAttribute('class','cz'); g.id = 'cz-'+c.id; g.dataset.id = c.id;
+      g.style.transform = `translate(${p.x}px,${p.y}px)`;
+      people.appendChild(g);
+    }
+    if (g.dataset.mood !== mood) { g.innerHTML = A.makeCitizen(c.id, mood, 1) + `<text class="nlabel" x="0" y="16" text-anchor="middle">${esc(firstName(c))}</text><g class="hb"></g>`; g.dataset.mood = mood; }
+    if (moved) walkPath(g, positions[c.id], p); else if (!g._walking) g.style.transform = `translate(${p.x}px,${p.y}px)`;
+    const act = c.activity || 'home';
+    g.dataset.state = stateFor(act, p.where);
+    g.classList.toggle('thinking', act==='evaluating' || act==='responding');
+    g.classList.toggle('working', act==='at_work' && (b.employer==='fogline'));
+    // hardship badge: only from monitor alerts
+    const al = alertsFor(c.id).filter(a => a.type==='household_hardship');
+    g.querySelector('.hb').innerHTML = al.length ? `<g transform="translate(-30,-92)"><circle r="9" fill="#d9534f" stroke="#fff" stroke-width="2"/><text y="4" text-anchor="middle" font-size="12" font-weight="900" fill="#fff">!</text><title>${esc(al[0].metric)}: ${al[0].baseline} → ${al[0].current}</title></g>` : '';
+    const d = latestDecision(c);
+    if (d) bubbles.push({id:c.id, text: shortAction(d), x:p.x, y:p.y-100, rej: d.status==='rejected'});
+  });
+  positions = pos;
+  const press0 = ((monitor&&monitor.alerts)||[]).find(a => a.type==='business_pressure');
+  layoutBubbles(bubbles, press0 ? [{x:R.cafe.x+R.cafe.w-180, y:R.cafe.y+2, w:170, h:24}] : []);
+  // café pressure indicator only from monitor
+  const press = ((monitor&&monitor.alerts)||[]).find(a => a.type==='business_pressure');
+  setIndicator('cafe-press', press, R.cafe.x + R.cafe.w - 12, R.cafe.y + 16, '⚠ margin ' + (press? press.baseline+' → '+press.current : ''));
+  const anyAlert = ((monitor&&monitor.alerts)||[]).length;
+  setIndicator('ch-dot', anyAlert, R.cityhall.x + R.cityhall.w - 26, R.cityhall.y + 30, anyAlert ? String(anyAlert) : '', true);
+  // fare display + policy board + ledger
+  const pol = world.policy || {};
+  $('#faretext').textContent = pol.fare_old!=null ? `$${(+pol.fare_old).toFixed(2)} → $${(+pol.fare_new).toFixed(2)}` : 'no fare data';
+  const pols = events().filter(e => e.kind==='policy');
+  $('#policyboard').innerHTML = pols.slice(-4).map((e,i) => `<text x="${R.cityhall.x+R.cityhall.w-220}" y="${R.cityhall.y+82+i*12}" font-size="8.5" fill="#3b3446">• W${e.period} ${esc((e.text||'').slice(0,38))}${(e.text||'').length>38?'…':''}</text>`).join('') || `<text x="${R.cityhall.x+R.cityhall.w-220}" y="${R.cityhall.y+84}" font-size="9" fill="#7a7186">no policy events yet</text>`;
+  $('#ledgertext').textContent = world.ledger_count!=null ? `${world.ledger_count} committed ledger entries` : '';
+  if (followId && pos[followId]) centerOn(pos[followId].x, pos[followId].y - 40, Math.max(view.s, 1.3));
+  markSelection();
+}
+function setIndicator(id, on, x, y, label, dot){
+  let n = document.getElementById(id);
+  if (!on) { n && n.remove(); return; }
+  if (!n) { n = document.createElementNS('http://www.w3.org/2000/svg','g'); n.id = id; $('#bubbles').appendChild(n); }
+  if (dot) n.innerHTML = `<circle cx="${x}" cy="${y}" r="11" fill="#d9534f" stroke="#fff" stroke-width="2"/><text x="${x}" y="${y+4}" text-anchor="middle" font-size="11" font-weight="800" fill="#fff">${esc(label)}</text><title>Society Health Monitor alerts</title>`;
+  else { const w = label.length*6+14; n.innerHTML = `<g class="glow"><rect x="${x-w}" y="${y-12}" width="${w}" height="20" rx="10" fill="#d9534f"/><text x="${x-w/2}" y="${y+2}" text-anchor="middle" font-size="10" font-weight="800" fill="#fff">${esc(label)}</text></g>`; }
+}
+const _mc = document.createElement('canvas').getContext('2d');
+function measure(t){ _mc.font = '600 10.5px Avenir Next, Segoe UI, system-ui, sans-serif'; return _mc.measureText(t).width; }
+function layoutBubbles(list, obstacles){
+  const placed = (obstacles||[]).slice(); const H = 20;
+  list.sort((a,b) => a.x - b.x);
+  let out = '';
+  list.forEach(b => {
+    const w = Math.ceil(measure(b.text)) + 18; let x = b.x - w/2, y = b.y - H;
+    let guard = 0;
+    while (placed.some(p => x < p.x+p.w+4 && x+w+4 > p.x && y < p.y+(p.h||H)+3 && y+H+3 > p.y) && guard++ < 10) y -= H + 4;
+    placed.push({x, y, w});
+    out += `<g class="bubble${b.rej?' rej':''}" data-id="${b.id}"><line x1="${b.x}" y1="${y+H}" x2="${b.x}" y2="${b.y+8}" stroke="#cfc4e8" stroke-width="1.2"/><rect x="${x}" y="${y}" width="${w}" height="${H}" rx="10"/><text x="${b.x}" y="${y+14}" text-anchor="middle">${esc(b.text)}</text></g>`;
+  });
+  const g = $('#bubbles');
+  g.querySelectorAll('.bubble').forEach(n => n.remove());
+  g.insertAdjacentHTML('afterbegin', out);
+}
+
+/* ---------- ripple chain ---------- */
+function rippleStory(){
+  // Built only from recorded events: cohort impacts -> staffing impact -> employee re-decision.
+  const ev = events(); const steps = [];
+  const cohort = ev.filter(e => e.kind==='impact' && /from (.+?)'s cohort/.test(e.text||''));
+  const staff = ev.find(e => e.kind==='impact' && /cut (.+?)'s hours/.test(e.text||''));
+  if (!cohort.length && !staff) return null;
+  const parts = cohort.map(e => { const who = (e.text.match(/from (.+?)'s cohort/)||[])[1]; const amt = (e.text.match(/revenue ([-+]?\d[\d.,]*)\/wk/)||[])[1]; return {who, amt, e}; });
+  let empName = null, empLater = null;
+  if (staff) { empName = staff.text.match(/cut (.+?)'s hours/)[1]; const emp = citizens().find(c => c.name===empName); if (emp) empLater = ev.find(e => (e.kind==='decision'||e.kind==='rejected') && e.actor===emp.id && e.period > staff.period); }
+  return {parts, staff, empName, empLater};
+}
+function storyHtml(st){
+  if (!st) return '<div class="mut">No recorded causal chain yet.</div>';
+  const who = st.parts.map(p => `${esc((p.who||'').split(' ')[0])} (${esc(p.amt||'')}/wk cohort)`).join(', ');
+  let s = who ? `<b>${who}</b> cut café spending → Fogline revenue fell` : '';
+  if (st.staff) s += ` → <b>Fogline</b> ${esc(st.staff.text.replace(/^Fogline Café /,''))}`;
+  if (st.empLater) s += ` → <b>${esc(st.empName.split(' ')[0])}</b> re-decided (W${st.empLater.period}: ${esc(st.empLater.kind==='rejected'?'proposal rejected by ledger rules':st.empLater.text.replace(/^.+? chose /,''))})`;
+  return `<div class="card story" id="storycard" title="Click to replay the ripple">${s}<div class="sub">from recorded events · txn ${esc((st.staff||st.parts[0].e).txn_id||'')}</div></div>`;
+}
+function drawRipple(){
+  const st = rippleStory(); if (!st) return;
+  const pts = [];
+  st.parts.forEach(p => { const c = citizens().find(x => x.name===p.who); if (c && positions[c.id]) pts.push([positions[c.id].x, positions[c.id].y-40]); });
+  pts.push([R.cafe.x + R.cafe.w - 150, R.cafe.y + 70]);
+  const emp = st.empName && citizens().find(c => c.name===st.empName);
+  if (emp && positions[emp.id]) pts.push([positions[emp.id].x, positions[emp.id].y-40]);
+  if (pts.length < 2) return;
+  const cafeP = pts[pts.length - (emp?2:1)];
+  let d = '';
+  st.parts.forEach((p, i) => { if (pts[i] && pts[i] !== cafeP) d += `M${pts[i][0]} ${pts[i][1]} Q${(pts[i][0]+cafeP[0])/2} ${Math.min(pts[i][1],cafeP[1])-80} ${cafeP[0]} ${cafeP[1]} `; });
+  if (emp && positions[emp.id]) { const e = pts[pts.length-1]; d += `M${cafeP[0]} ${cafeP[1]} Q${(e[0]+cafeP[0])/2} ${Math.min(e[1],cafeP[1])-60} ${e[0]} ${e[1]}`; }
+  $('#paths').innerHTML = `<path class="ripple-path" d="${d}"/>`;
+  clearTimeout(drawRipple._t); drawRipple._t = setTimeout(() => { $('#paths').innerHTML = ''; }, 5000);
+}
+function pulseRoom(id){ const n = document.getElementById(id); if (!n) return; n.classList.remove('pulse'); void n.getBBox(); n.classList.add('pulse'); setTimeout(()=>n.classList.remove('pulse'), 3200); }
+function highlight(ids){ document.querySelectorAll('.cz.hilite').forEach(n=>n.classList.remove('hilite')); ids.forEach(id => { const n = document.getElementById('cz-'+id); n && n.classList.add('hilite'); }); setTimeout(()=>document.querySelectorAll('.cz.hilite').forEach(n=>n.classList.remove('hilite')), 4000); }
+function affectedByPolicy(e){
+  const t = (e.text||'').toLowerCase();
+  if (/fare|muni|sfmta/.test(t) && !/subsidy/.test(t)) return citizens().filter(c => (baseline(c).weekly_muni_trips||c.trips||0) > 0).map(c=>c.id);
+  const kw = /minimum wage/.test(t) ? 'minimum wage' : /subsidy/.test(t) ? 'subsidy' : null;
+  if (!kw) return [];
+  return citizens().filter(c => memories(c).some(m => String(m).toLowerCase().includes(kw))).map(c=>c.id);
+}
+function processNewEvents(){
+  const ev = events(); const fresh = ev.filter(e => !seenEvents.has(e.id ?? e.txn_id+e.kind+e.text));
+  ev.forEach(e => seenEvents.add(e.id ?? e.txn_id+e.kind+e.text));
+  if (firstLoad) { firstLoad = false; if (ev.some(e=>e.kind==='impact')) { setTimeout(()=>{ pulseRoom('cafe'); drawRipple(); }, 1200); } return; }
+  if (fresh.some(e => e.kind==='impact' && e.actor==='fogline')) { pulseRoom('cafe'); drawRipple(); }
+  const p = fresh.filter(e => e.kind==='policy'); if (p.length) { pulseRoom('cityhall'); highlight(affectedByPolicy(p[p.length-1])); }
+}
+
+/* ---------- toolbar / phase ---------- */
+function renderTop(){
+  const m = metrics(); const pulse = (world && world.pulse) || {};
+  $('#s-pop').textContent = citizens().length;
+  $('#s-period').textContent = `${m.periods_completed ?? 0} / 3`;
+  $('#s-pol').textContent = events().filter(e=>e.kind==='policy').length;
+  const wb = pulse.wellbeing_index;
+  $('#s-wb').textContent = wb && wb.value!=null ? (+wb.value).toFixed(3) : '–';
+  $('#s-wb-wrap').title = wb ? `${wb.formula}\n\nLimitations: ${wb.limitations||''}` : 'not available';
+  const br = m.business_revenue_weekly;
+  $('#s-cafe').textContent = br ? `${money(br.before)} → ${money(br.after)}` : '–';
+  const wp = $('#worker-pill');
+  wp.textContent = workerOnline==null ? 'worker ?' : workerOnline ? 'worker online' : 'worker offline';
+  wp.className = 'pill ' + (workerOnline ? 'on' : 'off');
+  const ph = phase(); const pb = $('#phase-badge');
+  pb.textContent = ph==='completed' ? 'Simulation complete' : ph; pb.className = 'pill ' + (ph==='completed' ? 'done' : ph==='interrupted'||ph==='failed' ? 'off' : 'on');
+  document.body.className = 'phase-' + ph;
+  const ban = $('#banner');
+  if (ph==='interrupted') { ban.hidden = false; ban.className = 'int'; ban.textContent = 'Worker interrupted · last committed state preserved in the vault'; wasInterrupted = true; }
+  else if (world && world.recovered && workerOnline && (wasInterrupted || (Date.now()-recShownAt < 6000))) {
+    if (wasInterrupted) { recShownAt = Date.now(); wasInterrupted = false; }
+    ban.hidden = false; ban.className = 'rec'; ban.textContent = 'Recovered: same Diagrid instance, no duplicate effects';
+  } else if (ph==='failed') { ban.hidden = false; ban.className = 'int'; ban.textContent = 'Simulation failed · see Observatory'; }
+  else if (world && world.exists===false) { ban.hidden = false; ban.className = ''; ban.textContent = `No simulation "${SIM}" yet · open City Hall to start one`; }
+  else ban.hidden = true;
+  // follow list
+  const fs = $('#follow'); const want = ['', ...citizens().map(c=>c.id)].join(',');
+  if (fs.dataset.ids !== want) { fs.innerHTML = '<option value="">—</option>' + citizens().map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join(''); fs.dataset.ids = want; fs.value = followId; }
+}
+$('#follow').onchange = e => { followId = e.target.value; if (followId) { select({type:'citizen', id:followId}); renderWorld(); } else fit(); };
+
+function renderTimeline(){
+  const ev = events(); const tl = $('#timeline');
+  const P = 3; let h = '<div class="tl-axis"></div>';
+  for (let p = 0; p <= P; p++) h += `<div class="tl-tick" style="left:${3 + p*(84/P)}%">${p===0?'start':'Week '+p}</div>`;
+  const byP = {};
+  ev.forEach((e,i) => { const p = Math.min(P, e.period||0); byP[p] = (byP[p]||0)+1; const k = byP[p]-1; h += `<div class="tl-m k-${esc(e.kind)}" data-i="${i}" title="W${e.period} ${esc(e.kind)}: ${esc(e.text)}" style="left:calc(${3 + p*(84/P)}% + ${8 + k*15}px)"></div>`; });
+  tl.innerHTML = h;
+}
+$('#timeline').addEventListener('click', e => {
+  const m = e.target.closest('.tl-m'); if (!m) return; const ev = events()[+m.dataset.i]; if (!ev) return;
+  select({type:'event', ev});
+  if (ev.kind==='policy') { pulseRoom('cityhall'); highlight(affectedByPolicy(ev)); }
+  else if (ev.kind==='impact') { pulseRoom(ev.actor==='fogline'?'cafe':'apartments'); drawRipple(); }
+  else if (cz(ev.actor)) highlight([ev.actor]);
+});
+
+/* ---------- side panel ---------- */
+function renderPanel(){
+  const P = $('#panel');
+  if (document.activeElement && P.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return; // don't clobber typing
+  if (!world) { P.innerHTML = '<h2>Loading…</h2><div class="sub">Waiting for /api/world/' + esc(SIM) + '</div>'; return; }
+  const s = selected; let h = '';
+  if (s.type==='citizen' && cz(s.id)) h = citizenPanel(cz(s.id));
+  else if (s.type==='room') h = ({cafe:cafePanel, cityhall:cityPanel, muni:muniPanel, vault:vaultPanel, apartments:aptPanel}[s.id] || decoPanel)(s.id);
+  else if (s.type==='event') h = eventPanel(s.ev);
+  else h = overviewPanel();
+  P.innerHTML = h;
+  bindPanel();
+}
+function overviewPanel(){
+  const pulse = world.pulse || {}; const st = rippleStory();
+  return `<h2>Miniature San Francisco</h2><div class="sub">Sim <b>${esc(SIM)}</b> · ${esc(world.workflow_status||'')} · click a room or a citizen</div>
+  <h3>Residents</h3><table>${citizens().map(c=>`<tr><td><a href="#" data-cz="${c.id}">${esc(c.name)}</a></td><td>${esc((c.activity||'').replace('_',' '))}</td><td class="mut">${esc(whereLabel(c))}</td></tr>`).join('')}</table>
+  <h3>Ripple</h3>${storyHtml(st)}
+  <h3>Society Health Monitor</h3>${monitorHtml(true)}
+  <h3>Society Pulse alerts</h3>${(pulse.alerts||[]).map(a=>`<div class="card alert">${esc(a.text)}<div class="sub">evidence: ${(a.evidence_txn_ids||[]).map(esc).join(', ')}</div></div>`).join('') || '<div class="mut">none</div>'}`;
+}
+function monitorHtml(compact){
+  if (!monitor) return '<div class="mut">Monitor not available.</div>';
+  const al = monitor.alerts || [];
+  if (!al.length) return `<div class="card">Healthy · no threshold crossed</div>`;
+  return al.map(a => `<div class="card alert"><b>${esc(a.type.replace(/_/g,' '))}</b> · ${esc(a.name||a.entity)}<div class="kv"><span>${esc(a.metric)}</span><span>${esc(a.baseline)} → ${esc(a.current)}</span><span>change</span><span>${esc(a.change)}</span><span>threshold</span><span>${esc(a.threshold)}</span></div>
+    ${compact?'':`<div class="sub">evidence: ${(a.evidence_txn_ids||[]).map(esc).join(', ')}</div><div class="sub">contributing: ${(a.contributing_policies||[]).map(esc).join('; ')||'–'}</div>`}</div>`).join('');
+}
+function parseIdentity(md){
+  const grab = k => { const m = (md||'').match(new RegExp('\\*\\*'+k+':\\*\\*\\s*([^\\n]+)')); return m ? m[1] : ''; };
+  return {personality: grab('Personality'), goals: grab('Goals'), household: grab('Household')};
+}
+function modeBadge(meta){
+  const mode = (meta||{}).mode;
+  if (mode==='crewai') return '<span class="badge b-crewai">CrewAI</span>';
+  if (mode) return `<span class="badge b-test">${mode==='test-mode'?'test-mode rule, not AI':esc(mode)}</span>`;
+  return '';
+}
+function citizenPanel(c){
+  const b = baseline(c); const idn = parseIdentity(c.identity_md); const m = metrics();
+  const bal = (m.weekly_balance||{})[c.id];
+  const decs = decisions(c); const mems = memories(c); const cons = connections(c);
+  const graphCons = ((world.graph)||[]).filter(e => e.source===c.name);
+  const savOk = (c.savings_contrib ?? 0) >= (b.weekly_savings ?? 0);
+  const wb = (bal==null ? null : (0.5*(bal>=0) + 0.25*savOk + 0.25*(!c.needs_assistance)));
+  const evs = events().filter(e => e.actor===c.id || (e.text||'').includes(c.name));
+  const tokens = decs.reduce((s,d)=> s + (((d.decision||{})._meta||{}).token_usage||{}).total_tokens||0, 0);
+  return `<div class="portrait"><svg viewBox="-45 -110 90 125" width="96" height="132">${A.makeCitizen(c.id, bal!=null&&bal<0?'worried':'ok', 1)}</svg>
+   <div><h2>${esc(c.name)}</h2><div class="sub">${esc(b.occupation||'')} · ${esc(c.neighborhood||b.neighborhood||'')}${b.age?' · '+b.age:''}</div>
+   <div style="margin-top:6px"><span class="pill on">${esc((c.activity||'').replace('_',' '))}</span></div>
+   <button id="btn-follow" style="margin-top:8px">${followId===c.id?'Unfollow':'Follow'}</button></div></div>
+  ${alertsFor(c.id).map(a=>`<div class="card alert"><b>Monitor: ${esc(a.type.replace(/_/g,' '))}</b> · ${esc(a.metric)} ${esc(a.baseline)} → ${esc(a.current)} (threshold ${esc(a.threshold)})</div>`).join('')}
+  ${idn.personality?`<h3>Personality</h3><div>${esc(idn.personality)}</div>`:''}
+  ${idn.goals?`<h3>Goals</h3><div>${esc(idn.goals)}</div>`:''}
+  <h3>Weekly budget (modeled)</h3><div class="card kv">
+   <span>Income</span><span>${money(c.weekly_income)}</span><span>Fixed expenses</span><span>${money(c.fixed)}</span>
+   <span>Muni trips</span><span>${esc(c.trips)}</span><span>Café spend</span><span>${money(c.cafe_spend)}</span>
+   <span>Savings contribution</span><span>${money(c.savings_contrib)} <span class="mut">(baseline ${money(b.weekly_savings)})</span></span>
+   <span>Savings balance</span><span>${money(c.savings_balance)}</span><span>Weekly balance</span><span style="color:${bal<0?'#b33':'inherit'}">${money(bal)}</span></div>
+  <h3>Simulated well-being</h3><div class="card">${wb==null?'–':wb.toFixed(2)}<div class="formula">0.5·[balance ≥ 0] + 0.25·[savings contrib ≥ baseline] + 0.25·[no assistance] = 0.5·${bal>=0?1:0} + 0.25·${savOk?1:0} + 0.25·${c.needs_assistance?0:1}</div></div>
+  <h3>Recent decisions</h3>${decs.slice().reverse().map(d => { const dd = d.decision||{}; const tu = (dd._meta||{}).token_usage; return `<div class="card"><b>W${d.period}</b> ${esc((dd.action||'').replace(/_/g,' '))} ${modeBadge(dd._meta)} ${d.status==='rejected'?'<span class="badge b-rej">rejected</span>':''}
+     <div class="reason">“${esc(dd.reasoning||'')}”</div>${d.reason?`<div class="dec">${esc(d.reason)}</div>`:''}<div class="sub">${tu?`tokens ${tu.total_tokens} (prompt ${tu.prompt_tokens}, completion ${tu.completion_tokens})`:''} · ${esc(d.txn_id)}</div></div>`; }).join('') || '<div class="mut">none recorded</div>'}
+  <div class="sub">Total tokens across decisions: ${tokens}</div>
+  <h3>Policy impacts & events</h3>${evs.map(e=>`<div class="card"><span class="badge k-${esc(e.kind)}" style="color:#fff">${esc(e.kind)}</span> W${e.period} ${esc(e.text)}</div>`).join('')||'<div class="mut">none</div>'}
+  <h3>Relationships</h3>${(cons.length||graphCons.length) ? [...cons.map(x=>typeof x==='string'?x:`${x.rel||x.type||''} ${x.target||x.name||JSON.stringify(x)}`), ...graphCons.map(e=>`${e.rel} ${e.target}`)].map(t=>`<div>• ${esc(t)}</div>`).join('') : `<div class="mut">No graph edges in this run's data${b.employer?` · employer: ${esc(b.employer)}`:''}</div>`}
+  <h3>Memories</h3>${mems.map(t=>`<div class="card">${esc(t)}</div>`).join('')||'<div class="mut">none</div>'}`;
+}
+function cafePanel(){
+  const biz = world.business || {}; const bb = bizBaseline(); const m = metrics();
+  const emps = citizens().filter(c => baseline(c).employer==='fogline');
+  const custs = citizens().filter(c => (c.cafe_spend||0) > 0 || ((world.graph)||[]).some(e => e.source===c.name && e.rel==='SPENDS_AT'));
+  const bev = events().filter(e => e.actor==='fogline' || e.actor==='Fogline Café');
+  const batt = ((world.attempts)||[]).filter(a => a.actor==='fogline');
+  const press = ((monitor&&monitor.alerts)||[]).filter(a => a.type==='business_pressure');
+  return `<h2>Fogline Café</h2><div class="sub">${esc(biz.neighborhood||bb.neighborhood||'')} · one modeled café</div>
+  ${press.map(a=>`<div class="card alert"><b>Business pressure</b> · ${esc(a.metric)} ${esc(a.baseline)} → ${esc(a.current)} (threshold ${esc(a.threshold)})</div>`).join('')}
+  <h3>Weekly (modeled)</h3><div class="card kv"><span>Revenue before</span><span>${money(bb.weekly_revenue)}</span><span>Revenue now</span><span>${money(biz.revenue)}</span>
+  <span>Change</span><span>${money(m.business_revenue_change, true)}</span><span>Labor</span><span>${money(bb.weekly_labor_cost)} → ${money(biz.labor)}</span><span>Other costs</span><span>${money(biz.other_costs)}</span></div>
+  <h3>Employees</h3>${emps.map(c=>`<div class="card"><a href="#" data-cz="${c.id}">${esc(c.name)}</a> · ${esc(baseline(c).occupation||'')} · ${esc((c.activity||'').replace('_',' '))}</div>`).join('')||'<div class="mut">none</div>'}
+  <h3>Customers</h3><div>${custs.map(c=>`<a href="#" data-cz="${c.id}">${esc(firstName(c))}</a> (${money(c.cafe_spend)}/wk)`).join(' · ')||'<span class="mut">none</span>'}</div>
+  <h3>Business events</h3>${bev.map(e=>`<div class="card">W${e.period} ${esc(e.text)}<div class="sub">${esc(e.txn_id)}</div></div>`).join('')||'<div class="mut">none</div>'}
+  <div class="sub">Decision attempts by fogline: ${batt.length}</div>
+  <h3>Policies affecting it</h3>${events().filter(e=>e.kind==='policy').map(e=>`<div>• ${esc(e.text)}</div>`).join('')}`;
+}
+function muniPanel(){
+  const pol = world.policy || {}; const m = metrics(); const lib = (world.policies||[]).find(p => p.id && p.id.includes('muni'));
+  const ts = m.household_transit_spend_weekly || {};
+  return `<h2>Muni Station</h2><div class="sub">Clipper adult single ride</div>
+  <div class="card kv"><span>Fare</span><span>${pol.fare_old!=null?`$${(+pol.fare_old).toFixed(2)} → $${(+pol.fare_new).toFixed(2)}`:'–'}</span>
+  <span>Household transit spend / wk (modeled)</span><span>${money(ts.before)} → ${money(ts.after)}</span><span>Citizens who changed transport</span><span>${esc(m.citizens_changed_transport ?? '–')}</span></div>
+  <div class="card">${esc(pol.summary||'')}</div>
+  ${lib?`<div class="card"><b>${esc(lib.title)}</b> <span class="badge b-${esc(lib.kind)}">${esc(lib.kind)}</span><div class="sub">${esc(lib.status_text||'')}</div>${(lib.sources||[]).map(u=>`<div><a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a></div>`).join('')}</div>`:''}
+  <h3>Riders now commuting</h3><div>${citizens().filter(c=>c.activity==='commuting').map(c=>esc(c.name)).join(', ')||'<span class="mut">nobody is commuting in the current state</span>'}</div>`;
+}
+function vaultPanel(){ return `<h2>Durable Memory Vault</h2><div class="sub">Committed ledger + Diagrid workflow state</div>` + recoveryHtml(); }
+function recoveryHtml(){
+  const m = metrics(); const at = world.attempts || [];
+  const pids = [...new Set(at.map(a => a.pid))];
+  const counts = {}; at.filter(a=>a.outcome==='started').forEach(a => { const k = `P${a.period} ${a.actor} ${a.activity}`; counts[k] = (counts[k]||0)+1; });
+  const multi = Object.entries(counts).filter(([k,v]) => v > 1);
+  const recon = at.filter(a => a.outcome==='reconciled');
+  const rej = events().filter(e => e.kind==='rejected');
+  const txns = new Set(); citizens().forEach(c => decisions(c).forEach(d => txns.add(d.txn_id)));
+  return `<div class="card kv"><span>Diagrid instance id</span><span>${esc(world.id||SIM)}</span><span>Workflow status</span><span>${esc(world.workflow_status||'–')}</span>
+  <span>simulation_phase</span><span>${esc(world.simulation_phase)}</span><span>recovered</span><span>${esc(String(!!world.recovered))}</span>
+  <span>Worker pids seen</span><span>${pids.map(esc).join(', ')||'–'}</span><span>Ledger entries</span><span>${esc(world.ledger_count ?? '–')}</span>
+  <span>Transactions applied / rejected</span><span>${esc(m.transactions_applied)} / ${esc(m.transactions_rejected)}</span><span>Unique citizen txns</span><span>${txns.size}</span>
+  <span>duplicate_effects</span><span>${esc(m.duplicate_effects)}</span><span>reconciliation ok</span><span>${esc((m.reconciliation||{}).ok)}</span></div>
+  <h3>Activities with &gt;1 attempt</h3>${multi.map(([k,v])=>`<div>• ${esc(k)}: ${v} attempts</div>`).join('')||'<div class="mut">none</div>'}
+  <h3>Reconciled attempts</h3>${recon.map(a=>`<div>• P${a.period} ${esc(a.actor)} ${esc(a.activity)} (pid ${esc(a.pid)})</div>`).join('')||'<div class="mut">none</div>'}
+  <h3>Rejected proposals</h3>${rej.map(e=>`<div class="card">W${e.period} ${esc(e.text)}</div>`).join('')||'<div class="mut">none</div>'}`;
+}
+function aptPanel(){ return `<h2>Residential Apartments</h2><div class="sub">Each modeled citizen has a home unit</div>` + citizens().map(c=>`<div class="card"><a href="#" data-cz="${c.id}">${esc(c.name)}</a> · ${esc(c.neighborhood||'')} · ${esc((c.activity||'').replace('_',' '))} · balance ${money((metrics().weekly_balance||{})[c.id])}</div>`).join(''); }
+function decoPanel(id){ return `<h2>${esc((R[id]||{}).label||id)}</h2><div class="card">Decorative · future expansion. This facility is not modeled in the simulation; no data is shown for it.</div>${citizens().filter(c=>positions[c.id]&&positions[c.id].where===id).map(c=>`<div>${esc(c.name)} is at work here (activity: at_work).</div>`).join('')}`; }
+function eventPanel(e){ return `<h2>${esc(e.kind)} · Week ${esc(e.period)}</h2><div class="card">${esc(e.text)}</div><div class="kv card"><span>actor</span><span>${esc(e.actor)}</span><span>txn</span><span style="word-break:break-all">${esc(e.txn_id)}</span></div>${e.kind==='impact'?`<h3>Ripple</h3>${storyHtml(rippleStory())}`:''}${cz(e.actor)?`<button data-cz="${e.actor}">Open ${esc(cz(e.actor).name)}</button>`:''}`; }
+
+function cityPanel(){
+  const lib = (world.policies && world.policies.length) ? world.policies : [];
+  const groups = {actual:'Actual SF policy', hypothetical:'Hypothetical amendments', stress:'Stress tests'};
+  const pre = (labOpts && labOpts.presets) || {};
+  const lab = labOpts ? Object.keys(groups).map(g => `<div class="sub" style="margin-top:6px"><b>${groups[g]}</b></div>` + Object.entries(pre).filter(([k,v])=>v.category===g).map(([k,v]) => `<label class="card" style="display:block;cursor:pointer"><input type="radio" name="labp" value="${esc(k)}"> ${esc(v.title)} ${g==='actual'?'<span class="badge b-approved">ACTUAL</span>':'<span class="badge b-hypothetical">HYPOTHETICAL</span>'}${g==='stress'?' <span class="badge b-rej">STRESS TEST</span>':''}</label>`).join('')).join('')
+    + `<label class="sub"><input type="checkbox" id="labcrash"> dev: crash citizen priya mid-run</label><div style="margin-top:6px"><button class="pri" id="btn-labrun">Run as new simulation</button></div>${labOpts.note?`<div class="sub">${esc(labOpts.note)}</div>`:''}` : '<div class="mut">Policy Lab options not available.</div>';
+  const pr = cityState.proposal;
+  return `<h2>City Hall</h2><div class="sub">Policies, monitor and human approval. History is never rewritten; approved changes run as new branches from the same baseline.</div>
+  ${cityState.msg?`<div class="card">${cityState.msg}</div>`:''}
+  <h3>Society Health Monitor</h3>${monitorHtml(false)}
+  <button class="pri" id="btn-recommend">Ask the Policymaker</button>
+  ${pr ? proposalHtml(pr) : ''}
+  <h3>Propose a policy</h3><textarea id="proptext" placeholder="e.g. Give low-income riders a $10/week transit credit"></textarea><button id="btn-propose">Propose</button>
+  <h3>Policy Lab</h3>${lab}
+  <h3>Policy library</h3>${lib.map(p=>`<div class="card"><b>${esc(p.title)}</b> <span class="badge b-${esc(p.kind)}">${esc(p.kind)}</span><div class="sub">${esc(p.status_text||'')}</div>${(p.sources||[]).map(u=>`<div><a href="${esc(u)}" target="_blank" rel="noopener">${esc(u.replace(/^https?:\/\//,'').slice(0,60))}</a></div>`).join('')}</div>`).join('')||'<div class="mut">Library unavailable.</div>'}`;
+}
+function proposalHtml(p){
+  const params = p.parameters || {};
+  const mode = p.mode || (p._meta||{}).mode;
+  const skip = new Set(['parameters','_meta','mode']);
+  return `<div class="card" style="border:2px solid var(--lav)"><b>Proposal</b> ${mode? (mode==='test-mode'?'<span class="badge b-test">test-mode rule, not AI</span>':`<span class="badge b-crewai">${esc(mode)}</span>`):''} <span class="badge b-hypothetical">NOT APPLIED</span>
+   ${Object.entries(p).filter(([k])=>!skip.has(k)).map(([k,v])=>`<div class="sub"><b>${esc(k)}:</b> ${esc(typeof v==='object'?JSON.stringify(v):v)}</div>`).join('')}
+   ${Object.keys(params).length?`<div class="sub" style="margin-top:4px"><b>Edit parameters</b></div>`+Object.entries(params).map(([k,v])=>`<label class="sub" style="display:block">${esc(k)} <input class="pedit" data-k="${esc(k)}" type="${typeof v==='number'?'number':'text'}" step="any" value="${esc(v)}" style="width:90px"></label>`).join(''):''}
+   ${cityState.rec&&cityState.rec.requires_human_approval?'<div class="sub">Requires human approval.</div>':''}
+   <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button class="ok" id="btn-approve-branch">Approve · run intervention as new branch</button><button id="btn-approve">Approve only</button><button class="no" id="btn-reject">Reject</button></div>
+   ${cityState.branch?`<div class="card">${cityState.branch}</div>`:''}
+   <div class="sub">Approvals never mutate this run; a branch starts from the same baseline.</div></div>`;
+}
+function bindPanel(){
+  document.querySelectorAll('#panel [data-cz]').forEach(a => a.onclick = e => { e.preventDefault(); select({type:'citizen', id:a.dataset.cz}); });
+  const f = $('#btn-follow'); if (f) f.onclick = () => { const id = selected.id; followId = followId===id ? '' : id; $('#follow').value = followId; if (!followId) fit(); renderWorld(); renderPanel(); };
+  const sc = $('#storycard'); if (sc) sc.onclick = () => { pulseRoom('cafe'); drawRipple(); };
+  const bp = $('#btn-propose'); if (bp) bp.onclick = async () => { const t = $('#proptext').value.trim(); if (!t) return; cityState.msg = 'Asking the policymaker…'; cityState.branch=null; renderPanel(); const r = await api('POST','/api/policy/propose',{text:t}); cityState.proposal = r && r.proposal; cityState.rec = null; cityState.msg = r ? '' : 'Proposal failed (see Observatory).'; renderPanel(); };
+  const br = $('#btn-recommend'); if (br) br.onclick = async () => { cityState.msg = 'Monitor → Policymaker…'; cityState.branch=null; renderPanel(); const r = await api('POST', `/api/monitor/${encodeURIComponent(SIM)}/recommend`, {}); cityState.rec = r; cityState.proposal = r && r.proposal; cityState.msg = r ? '' : 'Recommendation failed.'; renderPanel(); };
+  const edits = () => { const o = {}; document.querySelectorAll('.pedit').forEach(i => { const v = i.type==='number' ? parseFloat(i.value) : i.value; if (String((cityState.proposal.parameters||{})[i.dataset.k]) !== String(v)) o[i.dataset.k] = v; }); return o; };
+  const doApprove = async (approved, branch) => { const r = await api('POST','/api/policy/approve',{sim:SIM, proposal:cityState.proposal, approved, start_branch:!!branch, edits:edits()}); if (!r) { cityState.branch = 'Approval request failed.'; renderPanel(); return; } cityState.branch = esc(r.note || (approved?'Approved':'Rejected')) + (r.branch_id ? `<div>Branch <b>${esc(r.branch_id)}</b> ${r.branch_started?'started':'<span class="dec">not started (worker offline?)</span>'} <button id="btn-gobranch" data-b="${esc(r.branch_id)}">View branch</button></div>` : ''); renderPanel(); };
+  const a1 = $('#btn-approve-branch'); if (a1) a1.onclick = () => doApprove(true, true);
+  const a2 = $('#btn-approve'); if (a2) a2.onclick = () => doApprove(true, false);
+  const a3 = $('#btn-reject'); if (a3) a3.onclick = () => doApprove(false, false);
+  const gb = $('#btn-gobranch'); if (gb) gb.onclick = () => switchSim(gb.dataset.b);
+  const lr = $('#btn-labrun'); if (lr) lr.onclick = async () => {
+    const sel = document.querySelector('input[name=labp]:checked'); if (!sel) { cityState.msg = 'Pick a preset first.'; renderPanel(); return; }
+    const id = `ripple-${sel.value}-${Date.now().toString(36)}`;
+    const body = {id, lab: sel.value}; if ($('#labcrash').checked) body.crash_citizen = 'priya';
+    const r = await api('POST','/api/start', body);
+    if (r) { cityState.msg = `Started ${esc(id)}`; switchSim(id); } else { cityState.msg = 'Could not start: worker offline?'; renderPanel(); }
+  };
+}
+
+/* ---------- modals ---------- */
+function openModal(html){ $('#mbody').innerHTML = html; $('#modal').hidden = false; }
+$('#mclose').onclick = () => $('#modal').hidden = true;
+$('#modal').onclick = e => { if (e.target.id==='modal') $('#modal').hidden = true; };
+$('#btn-rec').onclick = () => { if (world) openModal('<h2>Recovery evidence</h2>' + recoveryHtml()); };
+$('#btn-obs').onclick = async () => {
+  if (!world) return;
+  devstatus = await api('GET','/api/devstatus');
+  const at = world.attempts || [];
+  const rows = citizens().flatMap(c => decisions(c).map(d => ({c, d})));
+  openModal(`<h2>Observatory</h2><div class="sub">Nasiko traces: not connected</div>
+  <h3>Activity attempts</h3><table><tr><th>period</th><th>actor</th><th>activity</th><th>pid</th><th>outcome</th></tr>${at.map(a=>`<tr><td>${esc(a.period)}</td><td>${esc(a.actor)}</td><td>${esc(a.activity)}</td><td>${esc(a.pid)}</td><td>${esc(a.outcome)}</td></tr>`).join('')}</table>
+  <h3>Token usage per decision</h3><table><tr><th>txn</th><th>mode</th><th>model</th><th>status</th><th>tokens</th></tr>${rows.map(({c,d})=>{ const mt=(d.decision||{})._meta||{}; const tu=mt.token_usage||{}; return `<tr><td>${esc(d.txn_id)}</td><td>${modeBadge(mt)}</td><td>${esc(mt.model||'')}</td><td>${esc(d.status)}</td><td>${esc(tu.total_tokens??'–')}</td></tr>`; }).join('')}</table>
+  <details><summary>Dev status</summary>${devstatus ? `<div class="sub">updated ${esc(devstatus.updated)}</div>` + (devstatus.modules||[]).map(m=>`<div>• <b>${esc(m.name)}</b> · ${esc(m.state)} · ${esc(m.note||'')}</div>`).join('') : 'unavailable'}</details>
+  <details><summary>Dev: crash worker</summary><button class="no" id="btn-crash">Kill worker (local dev)</button></details>`);
+  const bc = $('#btn-crash'); if (bc) bc.onclick = async () => { if (!confirm('Kill the worker process? (local dev only)')) return; const r = await api('POST','/api/crash',{}); bc.insertAdjacentHTML('afterend', `<div class="sub">${esc(r?r.note:'request failed')}</div>`); };
+};
+
+/* ---------- polling ---------- */
+async function api(method, url, body){
+  try {
+    const r = await fetch(url, {method, headers: body?{'Content-Type':'application/json'}:{}, body: body?JSON.stringify(body):undefined});
+    if (!r.ok) return null; return await r.json();
+  } catch(e) { return null; }
+}
+let lastSig = '';
+async function pollWorld(){
+  const sim = SIM; const d = await api('GET', `/api/world/${encodeURIComponent(sim)}`);
+  if (!d || sim !== SIM) return;
+  world = d;
+  try {
+    renderTop(); renderWorld(); renderTimeline(); processNewEvents();
+    const sig = JSON.stringify([d.events && d.events.length, d.citizens && d.citizens.map(c=>c.activity), d.simulation_phase, d.metrics && d.metrics.periods_completed, selected]);
+    if (sig !== lastSig) { lastSig = sig; renderPanel(); }
+  } catch(e) { console.error(e); }
+}
+async function pollWorker(){ const d = await api('GET','/api/worker'); workerOnline = d ? !!d.online : false; if (world) renderTop(); }
+async function pollMonitor(){ const d = await api('GET', `/api/monitor/${encodeURIComponent(SIM)}`); monitor = d; if (world) { renderWorld(); } }
+async function loadLab(){ labOpts = await api('GET','/api/lab/options'); }
+// re-render panel when monitor arrives
+const _pm = pollMonitor;
+setInterval(pollWorld, 1500); setInterval(pollWorker, 1000); setInterval(async ()=>{ const before = JSON.stringify(monitor&&monitor.alerts); await _pm(); if (JSON.stringify(monitor&&monitor.alerts)!==before) renderPanel(); }, 5000);
+loadLab().then(()=>{ if (selected.id==='cityhall') renderPanel(); });
+pollWorker(); pollWorld().then(()=>pollMonitor()).then(()=>renderPanel());
+window.__ripple = {select, get world(){return world;}, get monitor(){return monitor;}, drawRipple};
+})();

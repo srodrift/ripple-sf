@@ -1,0 +1,42 @@
+[13:46:05] Diagrid authenticated: Organization: bird-yarael-poof
+[13:46:05] Workflow instance ID: ripple-stress-1400   (crash armed after priya's period-1 transaction commits)
+[13:46:05] Starting worker (run1): uv run diagrid dev run -f ripple.yaml --project go-live --approve
+[13:46:28] WORKER TERMINATED
+[13:46:30] Starting worker (run2): uv run diagrid dev run -f ripple.yaml --project go-live --approve
+[13:46:37] Worker restarted with the SAME run file, project and app ID
+[13:47:01] Period-1 decisions committed before crash: 4
+[13:47:01] priya P1 activity executions: 2  (pass = 2)
+[13:47:01] priya P1 RECONCILED lines: 1  (pass = 1)
+[13:47:01] Final status: COMPLETED
+[13:47:01] Ledger transactions: 10 (applied 8, rejected 2)
+[13:47:01] Activity attempts: {'P1 daniel': 1, 'P1 leo': 1, 'P1 maya': 1, 'P1 priya': 2, 'P1 ruth': 1, 'P1 tomas': 1, 'P2 policy:sf-minimum-wage': 1, 'P2 fogline': 1, 'P3 maya': 1, 'P3 tomas': 1}
+[13:47:01] Duplicate economic effects: 0  Ledger reconciles: True
+[13:47:01] Café revenue/wk: {'before': 9000, 'after': 8000.0}  Citizens changing transport: 6
+[13:47:01] Agent modes used: ['crewai']
+[13:47:01] CHAIN: Daniel Reyes -> reduce_discretionary_trips -> cafe_revenue -400.0 -> Fogline Café -> ['reduce_staff_hours']
+[13:47:01] CHAIN: Priya Natarajan -> reduce_discretionary_trips -> cafe_revenue -600.0 -> Fogline Café -> ['reduce_staff_hours']
+[13:47:01] CHAIN: Sf Minimum Wage -> apply sf-minimum-wage -> income +37.0 -> Tomás Herrera -> ['reduce_discretionary_trips']
+[13:47:01] CHAIN: Sf Minimum Wage -> apply sf-minimum-wage -> income +183.26 -> Maya Okafor -> ['reduce_discretionary_trips']
+[13:47:01] CHAIN: Fogline Café -> reduce_staff_hours -> income -125.0 -> Maya Okafor -> ['reduce_discretionary_trips']
+[13:47:02] Evidence saved to ~/Workspace/ripple/evidence/ripple-stress-1400
+[13:51:22] Diagrid authenticated: Organization: bird-yarael-poof
+[13:51:23] Workflow instance ID: ripple-stress-1400   (crash armed after priya's period-1 transaction commits)
+[13:51:23] Starting worker (run1): uv run diagrid dev run -f ripple.yaml --project go-live --approve
+[13:52:33] WORKER TERMINATED
+[13:52:35] Starting worker (run2): uv run diagrid dev run -f ripple.yaml --project go-live --approve
+[13:52:43] Worker restarted with the SAME run file, project and app ID
+[13:52:44] Period-1 decisions committed before crash: 4
+[13:52:44] priya P1 activity executions: 2  (pass = 2)
+[13:52:44] priya P1 RECONCILED lines: 1  (pass = 1)
+[13:52:44] Final status: COMPLETED
+[13:52:44] Ledger transactions: 10 (applied 8, rejected 2)
+[13:52:44] Activity attempts: {'P1 daniel': 1, 'P1 leo': 1, 'P1 maya': 1, 'P1 priya': 2, 'P1 ruth': 1, 'P1 tomas': 1, 'P2 policy:sf-minimum-wage': 1, 'P2 fogline': 1, 'P3 maya': 1, 'P3 tomas': 1}
+[13:52:44] Duplicate economic effects: 0  Ledger reconciles: True
+[13:52:44] Café revenue/wk: {'before': 9000, 'after': 8000.0}  Citizens changing transport: 6
+[13:52:44] Agent modes used: ['crewai']
+[13:52:44] CHAIN: Daniel Reyes -> reduce_discretionary_trips -> cafe_revenue -400.0 -> Fogline Café -> ['reduce_staff_hours']
+[13:52:44] CHAIN: Priya Natarajan -> reduce_discretionary_trips -> cafe_revenue -600.0 -> Fogline Café -> ['reduce_staff_hours']
+[13:52:44] CHAIN: Sf Minimum Wage -> apply sf-minimum-wage -> income +37.0 -> Tomás Herrera -> ['reduce_discretionary_trips']
+[13:52:44] CHAIN: Sf Minimum Wage -> apply sf-minimum-wage -> income +183.26 -> Maya Okafor -> ['reduce_discretionary_trips']
+[13:52:44] CHAIN: Fogline Café -> reduce_staff_hours -> income -125.0 -> Maya Okafor -> ['reduce_discretionary_trips']
+[13:52:45] Evidence saved to ~/Workspace/ripple/evidence/ripple-stress-1400
