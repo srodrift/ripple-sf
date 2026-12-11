@@ -139,6 +139,14 @@ https://catalyst.diagrid.io/workflows/ripple/<instance-id>?project=go-live
 The same ID appears as `ripple.sim_id` on every trace span and as the `sim`
 column in the SQLite ledger.
 
+## Recorded runs (`/records`)
+
+`http://localhost:3000/records` replays **saved evidence only**. Nothing is re-executed. Every page is labelled RECORDED.
+
+- **Alternative Futures:** `ripple-demo-1330` and `ripple-stress-1400` side by side. Same citizens and baseline, different policy stacks.
+- **Citizen Diaries:** each citizen's memories, ledger decisions (including rejected ones) and the events that named them, in week order.
+- **Recovery Replay:** the recorded attempts table (timestamps, worker process IDs) together with the proof script's summary lines. It shows worker 1's commits, the kill, worker 2 reconciling Priya's committed transaction, and completion on the same Diagrid instance.
+
 ## Idempotency mechanism
 
 - **Stable transaction IDs:** `{sim}:p{period}:{actor}:{action}`, for example
@@ -247,7 +255,7 @@ same-instance restart) is adapted from the Diagrid quickstart credited below.
   **TODO: confirm reuse terms with the organizers.**
 - **Design references (concepts only, no code or assets copied):**
   - [Project Safe House](https://github.com/atomic-junky/Project-Safe-House) (MIT): room-grid pathing with elevator legs, and camera drag/zoom easing.
-  - [fallout-shelter-save-editor](https://github.com/kaotickj/fallout-shelter-save-editor): its vault-planner floor-by-column room grid and its per-resident location list. We found no license file in the parts we read, so nothing was reused from it.
+  - [fallout-shelter-save-editor](https://github.com/kaotickj/fallout-shelter-save-editor): licensed **AGPL-3.0**. We used only the ideas of its floor-by-column room grid and its per-resident location list. No source code or assets were reused.
   - All RIPPLE art (characters, rooms, skyline) is original inline SVG/CSS.
 - Libraries (from `pyproject.toml`):
 

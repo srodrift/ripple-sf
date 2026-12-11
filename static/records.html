@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RIPPLE · Recorded runs</title>
+<style>
+:root{--bg:#FBF7F0;--card:#fff;--ink:#23202b;--mut:#77727f;--line:#ece6dc;--lav:#9B8FD0;--lavs:#EEEBFA;--sage:#7FA58A;--sages:#E7F1EA;--terra:#D98262;--terras:#FBEAE3;--blue:#8FB8DE;--blues:#E6EFF9}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif}
+header{display:flex;align-items:center;gap:16px;padding:16px 24px}
+.brand{font:700 22px -apple-system,"SF Pro Display",system-ui;color:var(--lav)}.mut{color:var(--mut)}
+.tag{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600}
+.rec{background:var(--terras);color:#9a4026}.ok{background:var(--sages);color:#3f6b4b}.bad{background:var(--terras);color:#9a4026}.lav{background:var(--lavs);color:#4c4380}
+nav{display:flex;gap:8px;padding:0 24px 12px}nav button{border:0;border-radius:999px;padding:8px 14px;font:600 13px system-ui;background:var(--card);cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+nav button.on{background:var(--lav);color:#fff}a{color:#4c4380}
+main{padding:0 24px 32px}.card{background:var(--card);border-radius:16px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 8px 22px rgba(0,0,0,.05);padding:16px 18px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+h3{margin:0 0 6px;font-size:16px}h4{margin:14px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+table{width:100%;border-collapse:collapse}td{padding:6px 4px;border-bottom:1px solid var(--line)}td.n{text-align:right;font-variant-numeric:tabular-nums}
+.bar{height:8px;border-radius:4px;background:var(--blue)}.bar.after{background:var(--terra)}
+.chips span{margin:2px}.row{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}
+.row .k{min-width:84px;font:600 11px system-ui;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}
+select{font:inherit;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:#fff}
+.tl{position:relative;margin:10px 0 0;padding-left:22px}.tl:before{content:"";position:absolute;left:8px;top:0;bottom:0;width:2px;background:var(--line)}
+.ev{position:relative;padding:7px 0 7px 6px;opacity:0;transform:translateY(6px);transition:all .35s}.ev.show{opacity:1;transform:none}
+.ev:before{content:"";position:absolute;left:-19px;top:12px;width:10px;height:10px;border-radius:50%;background:var(--lav)}
+.ev.crash:before{background:var(--terra);box-shadow:0 0 0 4px var(--terras)}.ev.recon:before{background:var(--blue);box-shadow:0 0 0 4px var(--blues)}.ev.done:before{background:var(--sage)}
+.ev .t{font:12px ui-monospace,Menlo,monospace;color:var(--mut);margin-right:8px}.pid{font:11px ui-monospace,Menlo,monospace;padding:1px 6px;border-radius:6px;background:var(--lavs)}
+button.play{border:0;border-radius:10px;padding:8px 14px;background:var(--lav);color:#fff;font:600 13px system-ui;cursor:pointer}
+</style></head><body>
+<header><div class="brand">RIPPLE</div><span class="tag rec">RECORDED · replay of saved evidence, nothing re-executed</span><span class="mut" id="hdr"></span><span style="flex:1"></span><a href="/">← live city</a></header>
+<nav><button data-v="futures" class="on">Alternative Futures</button><button data-v="diaries">Citizen Diaries</button><button data-v="replay">Recovery Replay</button></nav>
+<main id="main"><div class="card">Loading recorded runs…</div></main>
+<script>
+const $=s=>document.querySelector(s), esc=t=>String(t??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const money=v=>(v<0?'−':'')+'$'+Math.abs(Math.round(v)).toLocaleString(), act=a=>(a||'').replaceAll('_',' ');
+let runs={}, view='futures';
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.remove('on'));b.classList.add('on');view=b.dataset.v;render();});
+
+async function load(){
+  try{const ids=await (await fetch('/api/recorded')).json();
+    for(const id of ids){runs[id]=await (await fetch('/api/recorded/'+encodeURIComponent(id))).json();}
+    $('#hdr').textContent=ids.length+' recorded run(s): '+ids.join(', ');render();
+  }catch(e){$('#main').innerHTML='<div class="card">Could not load recorded evidence: '+esc(e)+'</div>';}
+}
+function pick(){return new URLSearchParams(location.search).get('sim')||Object.keys(runs).find(k=>k.includes('1330'))||Object.keys(runs)[0];}
+
+function futures(){
+  const ids=Object.keys(runs).filter(k=>runs[k].final_status?.status==='COMPLETED');
+  if(ids.length<2) return '<div class="card">Need two completed recorded runs to compare.</div>';
+  const [a,b]=[ids.find(k=>k.includes('1330'))||ids[0], ids.find(k=>k.includes('1400'))||ids[1]];
+  const col=id=>{const w=runs[id].world,m=w.metrics,maxRev=Math.max(m.business_revenue_weekly.before,m.business_revenue_weekly.after);
+    const pol=w.events.filter(e=>e.kind==='policy').map(e=>`<div class="row"><div class="k">P${e.period}</div><div>${esc(e.text)}</div></div>`).join('');
+    const bal=w.citizens.map(c=>{const v=m.weekly_balance[c.id];return `<tr><td>${esc(c.name)}</td><td class="n" style="color:${v<0?'#9a4026':'inherit'}">${money(v)}/wk</td><td>${c.decisions.map(d=>`<span class="tag ${d.status==='applied'?'lav':'bad'}">P${d.period} ${esc(act(d.decision.action))}${d.status!=='applied'?' (rejected)':''}</span>`).join(' ')}</td></tr>`}).join('');
+    return `<div class="card"><h3>${esc(id)}</h3><span class="tag ok">Diagrid: ${esc(runs[id].final_status.status)}</span> <span class="tag lav">agents: ${[...new Set(w.citizens.flatMap(c=>c.decisions.map(d=>d.decision._meta?.mode)))].filter(Boolean).join(', ')}</span>
+    <h4>Policies applied (recorded)</h4>${pol}
+    <h4>Café revenue / wk</h4><div class="mut">before ${money(m.business_revenue_weekly.before)}</div><div class="bar" style="width:${100*m.business_revenue_weekly.before/maxRev}%"></div><div class="mut">after ${money(m.business_revenue_weekly.after)}</div><div class="bar after" style="width:${100*m.business_revenue_weekly.after/maxRev}%"></div>
+    <h4>Outcomes</h4><table><tr><td>Household transit spend / wk</td><td class="n">${money(m.household_transit_spend_weekly.before)} → ${money(m.household_transit_spend_weekly.after)}</td></tr>
+    <tr><td>Citizens changing transport</td><td class="n">${m.citizens_changed_transport} of ${w.citizens.length}</td></tr>
+    <tr><td>Ledger: applied / rejected</td><td class="n">${m.transactions_applied} / ${m.transactions_rejected}</td></tr>
+    <tr><td>Duplicate effects · reconciles</td><td class="n">${m.duplicate_effects} · ${m.reconciliation.ok?'yes':'NO'}</td></tr>
+    <tr><td>Citizens with negative weekly balance</td><td class="n">${Object.values(m.weekly_balance).filter(v=>v<0).length}</td></tr></table>
+    <h4>Each citizen at the end (weekly balance, decisions)</h4><table>${bal}</table></div>`;};
+  return `<p class="mut">Same six citizens and café, same baseline, different policy stacks. Every number comes from each run's saved world snapshot.</p><div class="grid2">${col(a)}${col(b)}</div>`;
+}
+
+function diaries(){
+  const id=pick(), w=runs[id]?.world; if(!w) return '<div class="card">No recorded run.</div>';
+  const sel=`<select onchange="history.replaceState(null,'','?sim='+this.value);render()">${Object.keys(runs).map(k=>`<option ${k===id?'selected':''}>${esc(k)}</option>`).join('')}</select>`;
+  const cards=w.citizens.map(c=>{
+    const items=[];
+    c.decisions.forEach(d=>items.push({p:d.period,k:d.status==='applied'?'decision':'rejected',t:`<b>${esc(act(d.decision.action))}</b>${d.status!=='applied'?' <span class="tag bad">rejected by ledger rules</span>':''} <span class="mut">“${esc(d.decision.reasoning)}”</span>`+
+      (d.status==='applied'?`<div class="chips">${Object.entries(d.effects.delta||{}).filter(([k,v])=>v).map(([k,v])=>`<span class="tag lav">${k.replace('_',' ')} ${v>0?'+':''}${v}</span>`).join('')}${d.effects.cafe_revenue_delta?`<span class="tag bad">café ${money(d.effects.cafe_revenue_delta)}/wk (cohort)</span>`:''}</div>`:'')+`<div class="mut" style="font-size:11px">${esc(d.txn_id)} · ${esc(d.decision._meta?.mode||'')}${d.decision._meta?.token_usage?.total_tokens?' · '+d.decision._meta.token_usage.total_tokens+' tokens':''}</div>`}));
+    w.events.filter(e=>e.kind!=='decision'&&e.actor!==c.id&&e.text.includes(c.name)).forEach(e=>items.push({p:e.period,k:'happened to me',t:esc(e.text)}));
+    c.memories.forEach(m=>{const p=+(m.match(/Week (\d)/)||[0,0])[1];items.push({p,k:'memory',t:`<i>${esc(m)}</i>`})});
+    items.sort((x,y)=>x.p-y.p);
+    return `<div class="card"><h3>${esc(c.name)}</h3><div class="mut">${esc(c.baseline.occupation)} · ${esc(c.neighborhood||'')} · ends at ${money(w.metrics.weekly_balance[c.id])}/wk</div>
+      ${items.map(i=>`<div class="row"><div class="k">Week ${i.p} · ${i.k}</div><div>${i.t}</div></div>`).join('')}</div>`;}).join('');
+  return `<p class="mut">Run ${sel}. Each diary is assembled from that citizen's recorded memories, ledger decisions and the events that named them, in week order.</p><div class="grid2">${cards}</div>`;
+}
+
+function replay(){
+  const id=pick(), r=runs[id], w=r?.world; if(!w) return '<div class="card">No recorded run.</div>';
+  const sel=`<select onchange="history.replaceState(null,'','?sim='+this.value);render()">${Object.keys(runs).map(k=>`<option ${k===id?'selected':''}>${esc(k)}</option>`).join('')}</select>`;
+  const pids=[...new Set(w.attempts.map(a=>a.pid))];
+  const ev=w.attempts.map(a=>({at:a.at,cls:a.outcome==='reconciled'?'recon':a.outcome==='completed'?'done':'',
+      txt:`<span class="pid">pid ${a.pid}${pids.length>1?(a.pid===pids[0]?' · worker 1':' · worker 2'):''}</span> P${a.period} <b>${esc(a.actor)}</b> ${esc(a.activity)} → <b>${esc(a.outcome)}</b>`+(a.outcome==='reconciled'?' · existing ledger transaction found, effect NOT re-applied':'')}));
+  // the crash line itself comes from the recorded proof-script summary (worker logs are not published)
+  const lastW1=Math.max(...w.attempts.filter(a=>a.pid===pids[0]).map(a=>a.at)), firstW2=Math.min(...w.attempts.filter(a=>a.pid===pids[1]).map(a=>a.at));
+  const s=r.summary_lines, crashLine=s.find(l=>l.includes('WORKER TERMINATED')), restartLine=s.find(l=>l.includes('Worker restarted'));
+  if(pids.length>1){ev.push({at:lastW1+0.001,cls:'crash',txt:`<b>Worker 1 killed</b> (os._exit after the commit, before Diagrid recorded the activity) · ${esc(crashLine||'')}`});
+    ev.push({at:firstW2-0.001,cls:'recon',txt:`<b>Worker 2 started</b> with the same Diagrid app ID and project; Diagrid hands back the same instance · ${esc(restartLine||'')}`});}
+  ev.push({at:Math.max(...w.attempts.map(a=>a.at))+0.001,cls:'done',txt:`<b>Workflow ${esc(r.final_status.status)}</b> on Diagrid · same instance <b>${esc(id)}</b> · duplicates ${w.metrics.duplicate_effects} · ledger reconciles: ${w.metrics.reconciliation.ok?'yes':'NO'}`});
+  ev.sort((x,y)=>x.at-y.at);
+  const t0=ev[0].at;
+  window._ev=ev;
+  return `<div class="card"><h3>Recovery Replay · ${sel}</h3><p class="mut">A replay of the recorded attempts table (timestamps and worker process IDs written by the workflow) plus the proof script's summary lines. Nothing is re-executed.</p>
+    <button class="play" onclick="playTl()">▶ Replay</button> <span class="tag lav">${w.attempts.length} recorded attempts · ${pids.length} worker process(es)</span>
+    <div class="tl" id="tl">${ev.map(e=>`<div class="ev ${e.cls}"><span class="t">+${(e.at-t0).toFixed(1)}s</span>${e.txt}</div>`).join('')}</div></div>`;
+}
+function playTl(){const els=[...document.querySelectorAll('#tl .ev')];els.forEach(e=>e.classList.remove('show'));els.forEach((e,i)=>setTimeout(()=>e.classList.add('show'),i*350));}
+
+function render(){
+  if(!Object.keys(runs).length) return;
+  $('#main').innerHTML=view==='futures'?futures():view==='diaries'?diaries():replay();
+  if(view==='replay') document.querySelectorAll('#tl .ev').forEach(e=>e.classList.add('show'));
+}
+load();
+</script></body></html>

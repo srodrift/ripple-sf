@@ -114,6 +114,35 @@ def monitor_recommend(sim: str):
     return monitor.recommend(sim)
 
 
+@app.get("/api/recorded")
+def recorded_list():
+    """Completed runs that have a saved world snapshot in evidence/ (read-only)."""
+    ev = ROOT / "evidence"
+    return sorted(d.name for d in ev.iterdir() if (d / "03-world.json").exists()) if ev.exists() else []
+
+
+@app.get("/api/recorded/{sim}")
+def recorded(sim: str):
+    """Recorded evidence for one run: world snapshot, final status, and the FIRST
+    proof-script block of summary.txt (later blocks are repeat invocations)."""
+    if sim not in recorded_list():
+        raise HTTPException(404, "no recorded evidence for that id")
+    d = ROOT / "evidence" / sim
+    lines, block = [], []
+    for ln in (d / "summary.txt").read_text().splitlines():
+        block.append(ln)
+        if "Evidence saved to" in ln:
+            lines = block; break
+    return {"sim": sim, "world": json.loads((d / "03-world.json").read_text()),
+            "final_status": json.loads((d / "02-final-status.json").read_text()),
+            "summary_lines": lines or block, "recorded": True}
+
+
+@app.get("/records")
+def records_page():
+    return FileResponse(ROOT / "static" / "records.html", headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/devstatus")
 def devstatus():
     return json.loads((ROOT / "DEVSTATUS.json").read_text())

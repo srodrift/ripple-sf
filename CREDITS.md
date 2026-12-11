@@ -8,7 +8,7 @@
 
 ## Design references (concepts only; no code or assets copied)
 - [Project Safe House](https://github.com/atomic-junky/Project-Safe-House) (MIT): room-grid paths with elevator legs, and camera drag/zoom easing.
-- [fallout-shelter-save-editor](https://github.com/kaotickj/fallout-shelter-save-editor): the idea of a floor-by-column room grid and a per-resident location list. We found no license file in the parts we read, so nothing was reused from it.
+- [fallout-shelter-save-editor](https://github.com/kaotickj/fallout-shelter-save-editor): licensed **AGPL-3.0**. We used only the ideas of a floor-by-column room grid and a per-resident location list. No source code or assets were reused.
 - All RIPPLE characters, rooms and skyline art are original inline SVG/CSS. No Fallout Shelter or other game assets are included.
 
 ## Libraries
