@@ -70,3 +70,13 @@ button:hover,.roster button:hover,.archives a:hover{border-color:#288975;backgro
 .advisor small{display:block;color:#ccebe2;font-size:12px;margin-top:2px}
 .advisor span:last-child{color:#ffda9f;font-size:21px}
 .advisor:hover,.advisor:focus-visible{outline:3px solid #deaa60;outline-offset:2px}
+#modes{display:flex;border:1px solid #66868a;border-radius:12px;padding:3px;gap:2px}
+#modes a{color:white;text-decoration:none;font-weight:650;padding:7px 12px;border-radius:9px}
+#modes a[aria-current]{background:#ffda9f;color:#152f34}
+#modes #liveMode[aria-current]{background:#9fe7cf}
+#panel .launch{display:block;width:100%;background:#116258;color:white;font-weight:700;text-align:center;font-size:15px;border-radius:12px;padding:12px;text-decoration:none;margin:9px 0 15px}
+#launchStatus{overflow-wrap:anywhere;font-size:13px;line-height:1.5}
+#policy{flex:2.6}
+#simid{width:132px}
+@media(max-width:1560px){#topbar{gap:9px;padding:0 10px}.stat{min-width:auto}.stat b{font-size:13px}#modes a{padding:6px 8px}#simid{width:108px}#topbar .pill{font-size:10px;padding:4px 7px}}
+@media(max-width:1290px){#topbar{flex-wrap:wrap;height:100px;align-content:center}#main{top:100px}}

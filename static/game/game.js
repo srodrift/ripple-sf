@@ -21,7 +21,15 @@ function portrait(id){
   return i<0 ? '' : `<span aria-hidden="true" class="face" style="background-position:${i%3*50}% ${i>=3?100:0}%"></span>`;
 }
 let world = null, workerOnline = null, monitor = null, labOpts = null, devstatus = null;
-let selected = {type:'overview'};
+let selected = qs.has('lab') ? {type:'room',id:'cityhall'} : {type:'overview'};
+let preset = qs.get('lab') || 'stress-combo', sending = false, crashArmed = false;
+let pendingRun = '', launchNote = '';
+const saved = ['ripple-demo-1330','ripple-stress-1400'];
+const fallback = saved.includes(SIM) ? SIM : 'ripple-stress-1400';
+$('#recordMode').href = '/?recorded&sim='+fallback;
+$('#liveMode').href = '/?lab='+encodeURIComponent(preset)+'&sim='+encodeURIComponent(store('ripple.lastLive') || SIM);
+$(recorded?'#recordMode':'#liveMode').setAttribute('aria-current','page');
+$(recorded?'#recordMode':'#liveMode').onclick = e => e.preventDefault();
 let followId = '';
 let positions = {};      // id -> {x,y}
 let prevActivity = {};
@@ -37,7 +45,7 @@ $('#simid').addEventListener('change', e => switchSim(e.target.value.trim()));
 function switchSim(id){
   if (!id) return; if(recorded){location.search="?recorded&sim="+encodeURIComponent(id); return;} SIM = id; store('ripple.sim', id); $('#simid').value = id;
   try { history.replaceState(null, '', '?sim=' + encodeURIComponent(id)); } catch(e) {}
-  world = null; monitor = null; seenEvents = new Set(); firstLoad = true; prevActivity = {};
+  lastSig = ''; world = null; monitor = null; seenEvents = new Set(); firstLoad = true; prevActivity = {};
   pollWorld(); pollMonitor();
 }
 
@@ -314,15 +322,13 @@ function renderTop(){
   $('#s-wb-wrap').title = wb ? `${wb.formula}\n\nLimitations: ${wb.limitations||''}` : 'not available';
   const br = m.business_revenue_weekly;
   $('#s-cafe').textContent = br ? `${money(br.before)} → ${money(br.after)}` : '–';
-  const wp = $('#worker-pill');
-  wp.textContent = recorded ? "Recorded · read only" : workerOnline==null ? 'worker ?' : workerOnline ? 'Live · worker online' : 'Local · worker offline';
-  wp.className = recorded ? 'pill archive' : 'pill ' + (workerOnline ? 'on' : 'off');
+  updateLaunch();
   const cat = (world && world.policy && world.policy.category) || '';
   let sb = document.getElementById('scen-badge'); if (!sb) { sb = document.createElement('span'); sb.id = 'scen-badge'; sb.className = 'pill'; $('#phase-badge').before(sb); }
   sb.hidden = !cat; sb.textContent = cat==='stress' ? 'STRESS TEST · hypothetical' : cat==='hypothetical' ? 'Hypothetical scenario' : cat==='actual' ? 'Actual SF policy' : cat; sb.title = (world && world.policy && (world.policy.title||world.policy.summary)) || '';
   sb.style.background = cat==='actual' ? '#dcefe1' : '#fbe7c8'; sb.style.color = cat==='actual' ? '#2f6b41' : '#8a5a12';
   const ph = phase(); const pb = $('#phase-badge');
-  pb.textContent = ph==='completed' ? 'Simulation complete' : ph; pb.className = 'pill ' + (ph==='completed' ? 'done' : ph==='interrupted'||ph==='failed' ? 'off' : 'on');
+  pb.textContent = recorded ? 'Read only' : world?.exists===false ? (pendingRun===SIM?'Awaiting data':'Ready to configure') : ph==='completed' ? 'Simulation complete' : ph; pb.className = 'pill ' + (ph==='completed' ? 'done' : ph==='interrupted'||ph==='failed' ? 'off' : 'on');
   document.body.className = 'phase-' + ph;
   const ban = $('#banner');
   if (ph==='interrupted') { ban.hidden = false; ban.className = 'int'; ban.textContent = 'Worker interrupted · last committed state preserved in the vault'; wasInterrupted = true; }
@@ -330,7 +336,7 @@ function renderTop(){
     if (wasInterrupted) { recShownAt = Date.now(); wasInterrupted = false; }
     ban.hidden = false; ban.className = 'rec'; ban.textContent = 'Recovered: same Diagrid instance, no duplicate effects';
   } else if (ph==='failed') { ban.hidden = false; ban.className = 'int'; ban.textContent = 'Simulation failed · see Observatory'; }
-  else if (world && world.exists===false) { ban.hidden = false; ban.className = ''; ban.textContent = `No simulation "${SIM}" yet · open City Hall to start one`; }
+  else if (world && world.exists===false) { ban.hidden = false; ban.className = ''; ban.textContent = pendingRun===SIM ? 'Request sent · waiting for workflow data · '+SIM : 'Live mode · choose a scenario in City Hall'; }
   else ban.hidden = true;
   // follow list
   const fs = $('#follow'); const want = ['', ...citizens().map(c=>c.id)].join(',');
@@ -368,11 +374,11 @@ function renderPanel(){
   const links = [['futures','Alternative Futures'],['diaries','Citizen Diaries'],['replay','Recovery Replay']];
   P.innerHTML = h + (s.type==='overview' ? `<h3>Recorded experiments</h3>
     <div class="archives">${links.map(([key,label])=>`<a href="/records${recorded?query:''}#${key}">${label} ↗</a>`).join('')}</div>
-    <a class="mode" href="/${query}${recorded?'':'&recorded'}">${recorded?'Return to live view':'Open saved city snapshot'} →</a>` : '');
+    <a class="mode" href="${esc($(recorded?'#liveMode':'#recordMode').href)}">${recorded?'Return to live view':'Open saved city snapshot'} →</a>` : '');
   if (recorded && s.id==='cityhall'){
     P.querySelector('#labcrash')?.closest('label').remove();
     P.querySelectorAll('button,textarea,input:not([name=labp]),select').forEach(el=>el.disabled=true);
-    P.querySelector('h2').insertAdjacentHTML('afterend',`<a class="mode" href="/${query}">Recorded snapshot · open live Policy Lab →</a>`);
+
   }
   if(s.type==='room'){
     P.insertAdjacentHTML('afterbegin','<button id="focusRoom">⤢ View interior</button>');
@@ -504,19 +510,23 @@ function eventPanel(e){ return `<h2>${esc(e.kind)} · Week ${esc(e.period)}</h2>
 
 function cityPanel(){
   const lib = (world.policies && world.policies.length) ? world.policies : [];
-  const groups = {actual:'Actual SF policy', hypothetical:'Hypothetical amendments', stress:'Stress tests'};
+  const groups = {stress:'Stress tests', actual:'Actual SF policy', hypothetical:'Hypothetical amendments'};
   const pre = (labOpts && labOpts.presets) || {};
-  const lab = labOpts ? Object.keys(groups).map(g => `<div class="sub" style="margin-top:6px"><b>${groups[g]}</b></div>` + Object.entries(pre).filter(([k,v])=>v.category===g).map(([k,v]) => `<label class="card" style="display:block;cursor:pointer"><input type="radio" name="labp" value="${esc(k)}"> ${esc(v.title)} ${g==='actual'?'<span class="badge b-approved">ACTUAL</span>':'<span class="badge b-hypothetical">HYPOTHETICAL</span>'}${g==='stress'?' <span class="badge b-rej">STRESS TEST</span>':''}</label>`).join('')).join('')
-    + `<label class="sub"><input type="checkbox" id="labcrash"> dev: crash citizen priya mid-run</label><div style="margin-top:6px"><button class="pri" id="btn-labrun">Run as new simulation</button></div>${labOpts.note?`<div class="sub">${esc(labOpts.note)}</div>`:''}` : '<div class="mut">Policy Lab options not available.</div>';
+  const lab = labOpts ? Object.keys(groups).map(g => `<div class="sub" style="margin-top:6px"><b>${groups[g]}</b></div>` + Object.entries(pre).filter(([k,v])=>v.category===g).map(([k,v]) => `<label class="card" style="display:block;cursor:pointer"><input type="radio" name="labp" value="${esc(k)}" ${k===preset?"checked":""}> ${esc(v.title)} ${g==='actual'?'<span class="badge b-approved">ACTUAL</span>':'<span class="badge b-hypothetical">HYPOTHETICAL</span>'}${g==='stress'?' <span class="badge b-rej">STRESS TEST</span>':''}</label>`).join('')).join('')
+    + `<label class="sub"><input type="checkbox" id="labcrash" ${crashArmed?"checked":""}> Developer test · interrupt worker after Priya commits</label>${labOpts.note?`<div class="sub">${esc(labOpts.note)}</div>`:''}` : '<div class="mut">Policy Lab options not available.</div>';
   const pr = cityState.proposal;
   return `<h2>City Hall</h2><div class="sub">Policies, monitor and human approval. History is never rewritten; approved changes run as new branches from the same baseline.</div>
   ${cityState.msg?`<div class="card">${cityState.msg}</div>`:''}
-  ${recorded?'<h3>Policy Lab · preview only</h3>'+lab:'<h3>Society Health Monitor</h3>'+monitorHtml(false)}
+  <h3>Policy Lab · ${recorded?'read-only preview':'live'}</h3>
+  <div id="launchStatus" role="status"></div>
+  ${recorded?'<a id="openLab" class="launch" href="/">Switch to Live to run →</a>':'<button id="btn-labrun" class="launch" disabled>Run Simulation</button>'}
+  ${lab}
   ${recorded?'':`
+  <h3>Society Health Monitor</h3>${monitorHtml(false)}
   <button class="pri" id="btn-recommend">Ask the Policymaker</button>
   ${pr ? proposalHtml(pr) : ''}
   <h3>Propose a policy</h3><textarea id="proptext" placeholder="e.g. Give low-income riders a $10/week transit credit"></textarea><button id="btn-propose">Propose</button>
-  <h3>Policy Lab</h3>${lab}`}
+  `}
   <h3>Policy library</h3>${lib.map(p=>`<div class="card"><b>${esc(p.title)}</b> <span class="badge b-${esc(p.kind)}">${esc(p.kind)}</span><div class="sub">${esc(p.status_text||'')}</div>${(p.sources||[]).map(u=>`<div><a href="${esc(u)}" target="_blank" rel="noopener">${esc(u.replace(/^https?:\/\//,'').slice(0,60))}</a></div>`).join('')}</div>`).join('')||'<div class="mut">Library unavailable.</div>'}`;
 }
 function proposalHtml(p){
@@ -543,13 +553,77 @@ function bindPanel(){
   const a2 = $('#btn-approve'); if (a2) a2.onclick = () => doApprove(true, false);
   const a3 = $('#btn-reject'); if (a3) a3.onclick = () => doApprove(false, false);
   const gb = $('#btn-gobranch'); if (gb) gb.onclick = () => switchSim(gb.dataset.b);
-  const lr = $('#btn-labrun'); if (lr) lr.onclick = async () => {
-    const sel = document.querySelector('input[name=labp]:checked'); if (!sel) { cityState.msg = 'Pick a preset first.'; renderPanel(); return; }
-    const id = `ripple-${sel.value}-${Date.now().toString(36)}`;
-    const body = {id, lab: sel.value}; if ($('#labcrash').checked) body.crash_citizen = 'priya';
-    const r = await api('POST','/api/start', body);
-    if (r) { cityState.msg = `Started ${esc(id)}`; switchSim(id); } else { cityState.msg = 'Could not start: worker offline?'; renderPanel(); }
-  };
+  document.querySelectorAll('[name=labp]').forEach(el=>el.onchange=()=>{
+    preset=el.value;
+    if (!pendingRun) launchNote='';
+    updateLaunch();
+  });
+  if ($('#labcrash')) $('#labcrash').onchange=e=>crashArmed=e.target.checked;
+  if ($('#btn-labrun')) $('#btn-labrun').onclick=launch;
+  updateLaunch();
+}
+
+function updateLaunch(){
+  const wp=$('#worker-pill');
+  wp.textContent=workerOnline===null?'Checking worker…':workerOnline?'Worker online':'Worker offline';
+  wp.className='pill '+(workerOnline?'on':'off');
+  const status=$('#launchStatus');
+  if (!status) return;
+  const target=new URL($('#liveMode').href);
+  target.searchParams.set('lab',preset);
+  $('#liveMode').href=target.href;
+  if(recorded){
+    $('#openLab').href=target.href;
+    status.textContent='Recorded results stay unchanged. Switch modes to launch the selected scenario.';
+    return;
+  }
+  const choice=labOpts?.presets?.[preset];
+  const busy=pendingRun || ['running','interrupted'].includes(phase()) ||
+    (world?.exists && phase()==='starting');
+  $('#btn-labrun').disabled=!!(sending || busy || !workerOnline || !choice);
+  status.textContent=launchNote || (sending?'Requesting a new workflow…':!workerOnline?
+    'Start the Diagrid worker on port 5002. This page reconnects automatically.':
+    busy?'Waiting for the current workflow.':choice?choice.title:'Select a scenario below.');
+}
+
+function newInstanceId(name){
+  const bytes=crypto.getRandomValues(new Uint8Array(16));
+  return 'ripple-'+name+'-'+Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('');
+}
+
+async function launch(){
+  if(recorded || sending || pendingRun || !workerOnline || $('#btn-labrun').disabled) return;
+  const id=newInstanceId(preset);
+  const body={id,lab:preset};
+  if(crashArmed) body.crash_citizen='priya';
+  sending=true; launchNote=''; updateLaunch();
+  try {
+    const response=await fetch('/api/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const result=await response.json();
+    if(response.ok && result.id===id && result.started===true){
+      launchNote='Worker accepted '+id+'. Waiting for workflow data.';
+    } else if(result.started===false || (response.status>=400 && response.status<500)){
+      launchNote='Not started. '+(result.note || result.detail || 'Check the policy selection.');
+      return;
+    } else {
+      throw new Error('Unconfirmed launch');
+    }
+  } catch {
+    launchNote='Start unconfirmed. Checking '+id+'. Do not retry until you check Diagrid.';
+  } finally {
+    sending=false;
+    updateLaunch();
+  }
+  pendingRun=id;
+  crashArmed=false;
+  store('ripple.lastLive',id);
+  selected={type:'room',id:'cityhall'};
+  followId=''; positions={}; cityState={proposal:null,rec:null,branch:null,msg:''};
+  switchSim(id);
+  renderTop(); renderTimeline(); renderPanel();
+  $('#people').replaceChildren(); $('#bubbles').replaceChildren(); $('#nameplates').replaceChildren();
+  updateLaunch();
+
 }
 
 /* ---------- modals ---------- */
@@ -588,6 +662,17 @@ let lastSig = '';
 async function pollWorld(){
   const sim = SIM; const d = await api('GET', `/api/world/${encodeURIComponent(sim)}`);
   if (!d || sim !== SIM) return;
+  if (pendingRun===sim && !d.exists && d.worker_online){
+    const check=await api('GET','/api/status/'+encodeURIComponent(sim));
+    if(sim!==SIM) return;
+    if(check?.status==='FAILED'){
+      pendingRun=''; launchNote='Workflow failed before city data was available. Check the worker logs.';
+      d.simulation_phase='failed';
+    }
+  }
+  if (pendingRun===sim && d.exists && ['running','completed','failed'].includes(d.simulation_phase)){
+    pendingRun=''; launchNote='';
+  }
   world = d;
   try {
     renderTop(); renderWorld(); renderTimeline(); processNewEvents();
@@ -595,14 +680,16 @@ async function pollWorld(){
     if (sig !== lastSig) { lastSig = sig; renderPanel(); }
   } catch(e) { console.error(e); }
 }
-async function pollWorker(){ const d = await api('GET','/api/worker'); workerOnline = d ? !!d.online : false; if (world) renderTop(); }
-async function pollMonitor(){ const d = await api('GET', `/api/monitor/${encodeURIComponent(SIM)}`); monitor = d; if (world) { renderWorld(); } }
+async function pollWorker(){ const d = await api('GET','/api/worker'); workerOnline = d?.online===true; updateLaunch(); }
+async function pollMonitor(){ const sim=SIM; const d = await api('GET', `/api/monitor/${encodeURIComponent(sim)}`); if(sim!==SIM) return; monitor = d; if (world) { renderWorld(); } }
 async function loadLab(){ labOpts = await api('GET','/api/lab/options'); }
 // re-render panel when monitor arrives
 const _pm = pollMonitor;
 $('#home').onclick = () => { followId=''; $('#follow').value=''; fit(); select({type:'overview'}); };
 $('#policy').onclick = () => select({type:'room',id:'cityhall'});
 $('#vaultLink').onclick = () => select({type:'room',id:'vault'});
+pollWorker();
+setInterval(pollWorker,recorded?5000:1500);
 if (recorded) {
   Promise.all([api('GET','/api/recorded/'+encodeURIComponent(SIM)),loadLab()]).then(([data])=>{
     if (!data?.recorded) {
@@ -615,9 +702,9 @@ if (recorded) {
     renderTop(); renderWorld(); renderTimeline(); renderPanel();
   });
 } else {
-setInterval(pollWorld, 1500); setInterval(pollWorker, 1000); setInterval(async ()=>{ const before = JSON.stringify(monitor&&monitor.alerts); await _pm(); if (JSON.stringify(monitor&&monitor.alerts)!==before) renderPanel(); }, 5000);
+setInterval(pollWorld, 1500); setInterval(async ()=>{ const before = JSON.stringify(monitor&&monitor.alerts); await _pm(); if (JSON.stringify(monitor&&monitor.alerts)!==before) renderPanel(); }, 5000);
 loadLab().then(()=>{ if (selected.id==='cityhall') renderPanel(); });
-pollWorker(); pollWorld().then(()=>pollMonitor()).then(()=>renderPanel());
+pollWorld().then(()=>pollMonitor()).then(()=>renderPanel());
 }
 window.__ripple = {select, get world(){return world;}, get monitor(){return monitor;}, drawRipple};
 })();

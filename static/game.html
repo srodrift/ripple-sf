@@ -11,6 +11,11 @@
 <body class="phase-starting">
 <header id="topbar">
   <div class="brand"><span class="logo">◉</span> RIPPLE <small>SAN FRANCISCO</small></div>
+  <div id="modes" role="group" aria-label="Simulation mode">
+    <a id="liveMode" href="/?lab=stress-combo">Live</a>
+    <a id="recordMode" href="/?recorded&amp;sim=ripple-stress-1400">Recorded</a>
+  </div>
+  <span id="worker-pill" class="pill">Checking worker…</span>
   <div class="stat" title="Modeled citizens (each stands for a cohort)"><b id="s-pop">–</b><span>citizens</span></div>
   <div class="stat" title="periods_completed of 3"><b id="s-period">–</b><span>week</span></div>
   <div class="stat" title="Events of kind policy"><b id="s-pol">–</b><span>policies</span></div>
@@ -19,7 +24,7 @@
   <div class="spacer"></div>
   <label class="simin">sim <input id="simid" size="16" spellcheck="false"></label>
   <span id="phase-badge" class="pill">…</span>
-  <span id="worker-pill" class="pill">worker ?</span>
+
 </header>
 <main id="main">
   <section id="worldwrap">
@@ -28,7 +33,7 @@
     <div id="sound"><button id="music" aria-pressed="false">♫ Bay lullaby</button><input aria-label="Music volume" type="range" id="volume" min="0" max="100" value="28"></div>
     <div id="zoomctl"><button id="zin" title="Zoom in">+</button><button id="zout" title="Zoom out">−</button><button id="zfit" title="Fit">⤢</button></div>
   </section>
-  <aside id="side"><nav><button id="home">City</button><button id="policy">City Hall</button><button id="vaultLink">Vault</button></nav>
+  <aside id="side"><nav><button id="home">City</button><button id="policy">City Hall · Policy Lab</button><button id="vaultLink">Vault</button></nav>
     <a class="advisor" href="https://app.nasiko.com/chat?agent=f7254fe7-f796-4260-9d6e-b73b0945a5ee" target="_blank" rel="noopener noreferrer">
       <span><strong>Nasiko Policy Advisor</strong><small>Compare recorded runs · Workspace sign-in</small></span>
       <span aria-hidden="true">↗</span>

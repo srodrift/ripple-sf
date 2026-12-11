@@ -10,6 +10,7 @@ served from the last cached copy when it isn't, clearly flagged as cached.
 import json
 import os
 import time
+from uuid import uuid4
 from pathlib import Path
 
 import requests
@@ -51,7 +52,8 @@ def classic():
 
 @app.get("/api/worker")
 def worker():
-    return {"online": worker_get("/health", 1.0) is not None, "url": WORKER}
+    health = worker_get("/health", 1.0)
+    return {"online": isinstance(health, dict) and health.get("ok") is True, "url": WORKER}
 
 
 @app.get("/api/world/{sim}")
@@ -167,6 +169,8 @@ class Start(BaseModel):
 
 @app.post("/api/start")
 def start(req: Start):
+    if req.id in recorded_list():
+        raise HTTPException(409, "Recorded experiment ID is reserved. Choose a new ID.")
     try:
         r = requests.post(WORKER + "/ripple/start", json=req.model_dump(), timeout=10)
         return JSONResponse(r.json(), status_code=r.status_code)
@@ -231,10 +235,14 @@ def approve(req: Approve):
             spec = lab.from_proposal(parent, proposal, scen)
         except ValueError as e:
             raise HTTPException(400, str(e))
-        bid = req.branch_id or f"{req.sim}-b{int(time.time()) % 100000}"
+        bid = req.branch_id or f"ripple-branch-{uuid4().hex}"
+        if bid in recorded_list():
+            raise HTTPException(409, "Recorded experiment ID is reserved.")
         try:
             r = requests.post(WORKER + "/ripple/start", json={"id": bid, "lab": spec, "branch_of": req.sim}, timeout=10)
-            out.update(branch_id=bid, branch_spec=spec, branch_started=r.ok, worker_response=r.json())
+            reply = r.json()
+            started = r.ok and reply.get("id") == bid and reply.get("started") is True
+            out.update(branch_id=bid, branch_spec=spec, branch_started=started, worker_response=reply)
         except requests.RequestException:
             out.update(branch_id=bid, branch_spec=spec, branch_started=False, note2="worker offline")
     return out
