@@ -1,0 +1,19 @@
+{
+  "name": "ripple-impact",
+  "description": "Compare two recorded RIPPLE San Francisco simulations, audit household budgets and inspect Diagrid recovery. Evidence-linked Society Pulse analysis with optional Nasiko model advice for human review. No policy is applied.",
+  "version": "1.0.0",
+  "protocolVersion": "1.0",
+  "url": "http://localhost:8000/",
+  "preferredTransport": "JSONRPC",
+  "supportedInterfaces": [{"url":"http://localhost:8000/","protocolBinding":"JSONRPC","protocolVersion":"1.0"}],
+  "capabilities": {"streaming":true,"pushNotifications":false,"chat_agent":true},
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["text/plain"],
+  "skills": [{
+    "id": "impact",
+    "name": "RIPPLE societal impact analyst",
+    "description": "Calculate changes from saved world snapshots and check them against recorded metrics.",
+    "tags": ["transit","policy","recovery"],
+    "examples": ["Compare both experiments and explain Maya's weekly balance", "Check Priya's recovery in ripple-stress-1400"]
+  }]
+}

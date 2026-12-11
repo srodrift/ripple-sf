@@ -1,0 +1,23 @@
+name: RIPPLE advisor container
+on:
+  push:
+    branches: [sponsor/nasiko-analyst]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and check the isolated advisor
+        run: |
+          docker build -t ripple-impact:test .
+          docker run --rm -d --name advisor -p 127.0.0.1:8000:8000 ripple-impact:test
+          trap 'docker logs advisor; docker stop advisor' EXIT
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://localhost:8000/.well-known/agent-card.json | jq -e '.name=="ripple-impact"'
+          curl -fsS http://localhost:8000/health | jq -e '.mode=="recorded"'
+          curl -fsS http://localhost:8000/ -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"message":{"role":"user","messageId":"smoke","parts":[{"text":"Compare Maya"}]}}}' |
+            jq -e '.result.task.artifacts[0].parts[0].text | contains("Maya -5.00") and contains("Maya +85.00") and contains("ripple-stress-1400:p2:fogline:operations-response")'
