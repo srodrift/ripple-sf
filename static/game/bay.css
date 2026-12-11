@@ -64,3 +64,9 @@ button:hover,.roster button:hover,.archives a:hover{border-color:#288975;backgro
 #focusRoom{margin:0 0 12px;color:#175f59}
 #nameplates text{font-size:13px}
 .vaultArt{background:url(rooms.webp) center bottom/165% auto;height:105px;border-radius:14px;margin:14px 0}
+
+.advisor{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 14px;margin:0 0 16px;border-radius:13px;background:linear-gradient(110deg,#132f36,#185b57);color:#fff9ee;text-decoration:none}
+.advisor strong{font-size:15px}
+.advisor small{display:block;color:#ccebe2;font-size:12px;margin-top:2px}
+.advisor span:last-child{color:#ffda9f;font-size:21px}
+.advisor:hover,.advisor:focus-visible{outline:3px solid #deaa60;outline-offset:2px}

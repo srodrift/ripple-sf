@@ -3,6 +3,20 @@
 A durable simulation of how one San Francisco policy change spreads through a
 small, connected society, built at the Durable Agents Hack Day (Dec 11, 2026).
 
+## Review the submission
+
+The consolidated branch is `submission/ripple-sf`. Run the following from its root with Python 3.12 and uv to explore both saved experiments without a worker or API key.
+
+```bash
+uv run --no-project --with fastapi --with uvicorn --with requests --with pyyaml python -m uvicorn ui_server:app --host 127.0.0.1 --port 3000
+```
+
+1. Open the [Bay Light city](http://127.0.0.1:3000/?recorded&sim=ripple-stress-1400). Select Fogline Café, Priya or the Durable Memory Vault.
+2. Compare [both policy experiments](http://127.0.0.1:3000/records#futures) and inspect [Priya's recovery](http://127.0.0.1:3000/records?sim=ripple-demo-1330#replay).
+3. Open the [Nasiko Policy Advisor](https://app.nasiko.com/chat?agent=f7254fe7-f796-4260-9d6e-b73b0945a5ee) with workspace access. Ask it to compare Maya's finances and Fogline's margin, cite transactions and propose one intervention. Sending a question can incur model usage. Opening the city alone sends nothing to Nasiko.
+
+The [deployed agent](https://app.nasiko.com/agents/f7254fe7-f796-4260-9d6e-b73b0945a5ee) is available to workspace members. The [advisor deployment report](NASIKO.md) covers the model call and its scope. The [Diagrid evidence](evidence/) documents the two worker recoveries.
+
 ## Problem and solution
 
 **Problem.** A small policy change (a 15-cent Muni fare increase) does not stay
@@ -55,19 +69,19 @@ model again.
                                                                        |
    agents.py  CrewAI agents (propose)  -> engine.py (validate) --------+
    graph.py   Relate embedded graph, Cypher: WORKS_FOR, SPENDS_AT, KNOWS
-   tracing.py OpenTelemetry spans (OTLP/HTTP) -> Nasiko (when configured)
+   tracing.py OpenTelemetry spans (OTLP/HTTP) -> optional collector (unverified for original runs)
    policies.py / pulse.py / policymaker.py  policy library, Society Pulse,
               natural-language "what if" proposals (never auto-applied)
 ```
 
-## Sponsor integrations (honest status)
+## Sponsor integrations
 
 | Sponsor | What RIPPLE uses | Status |
 |---|---|---|
 | **Diagrid** | Dapr Workflow on Diagrid Catalyst: durable activities, retry policy, same-instance recovery after a worker kill | **Verified on Diagrid.** RIPPLE runs `ripple-demo-1330` and `ripple-stress-1400` were killed mid-run and recovered to COMPLETED on the same instance (see Results). The official Diagrid Python quickstart crash test also passed (`golive-proof-1215`). RIPPLE runs as app `ripple` inside the existing `go-live` project because the org has a 3-project cap. |
 | **CrewAI** | One agent per citizen and one for the café, structured output (`CitizenAction`, `BusinessAction`) | **Verified with real model calls** in both Diagrid runs (every decision `mode: crewai`, OpenAI token usage logged). Without a key, `RIPPLE_TEST_MODE=1` swaps in a rule labelled `test-mode`; it is never presented as AI. |
 | **Relate (Neo4j-compatible, embedded)** | Society graph; Cypher decides who a consequence reaches; decision -> impact -> affected chains | Verified locally (tests/test_core.py `test_graph_employees_and_customers`). |
-| **Nasiko** | OpenTelemetry span per activity execution, tagged with `ripple.sim_id` = workflow instance ID | OTLP export implemented (`tracing.py`). **Not connected:** no Nasiko endpoint was available during the event, so tracing is off. Recovery evidence comes from Diagrid workflow history, worker logs, the ledger and the attempts table instead. |
+| **Nasiko** | [Containerized Policy Advisor](NASIKO.md) using A2A and the Nasiko model router | Hosted `ripple-impact` 1.0.0 ran with `gemini-4-hydrogen`. Operator reported **5.7K tokens and $0.0337** for the comparison. This excludes the Diagrid worker. |
 
 ## Setup
 
@@ -77,7 +91,7 @@ catalyst-quickstarts `workflow/python` README for install and login).
 
 ```bash
 cd ripple
-cp .env.example .env        # fill OPENAI_API_KEY; optional OTEL_* for Nasiko
+cp .env.example .env        # fill OPENAI_API_KEY; optional worker OTEL_* settings
 uv sync
 ```
 

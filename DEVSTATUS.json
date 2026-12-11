@@ -1,5 +1,5 @@
 {
- "updated": "13:55",
+ "updated": "15:06 PT",
  "modules": [
   {
    "name": "Diagrid durable workflow (RIPPLE)",
@@ -23,8 +23,8 @@
   },
   {
    "name": "City frontend",
-   "state": "in_progress",
-   "note": "immersive game view being built; classic view at /classic"
+   "state": "done",
+   "note": "Bay Light city, recorded views and Nasiko advisor link. Original at /static/original.html."
   },
   {
    "name": "Policy library, City Hall, Society Pulse",
@@ -32,9 +32,9 @@
    "note": "policies verified vs official SFMTA / SF.gov pages; 8/8 tests pass"
   },
   {
-   "name": "Nasiko telemetry",
-   "state": "blocked",
-   "note": "OTLP export code exists; no Nasiko endpoint yet"
+   "name": "Nasiko Policy Advisor",
+   "state": "done",
+   "note": "Hosted advisor execution confirmed by operator. Usage belongs to the advisor only. Worker OTLP export remains unverified."
   },
   {
    "name": "UI server separate from worker",

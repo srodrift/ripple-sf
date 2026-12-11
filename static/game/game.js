@@ -564,7 +564,10 @@ $('#btn-obs').onclick = async () => {
   devstatus = await api('GET','/api/devstatus');
   const at = world.attempts || [];
   const rows = citizens().flatMap(c => decisions(c).map(d => ({c, d})));
-  openModal(`<h2>Observatory</h2><div class="sub">Nasiko traces: not connected</div>
+  openModal(`<h2>Observatory</h2><div class="card"><b>Nasiko Policy Advisor · recorded usage</b>
+  <p>ripple-impact 1.0.0 · gemini-4-hydrogen · 5.7K tokens · $0.0337</p>
+  <div class="sub">One reported advisor request comparing both saved experiments. No workflow started or policy applied.</div></div>
+  <h3>Diagrid simulation worker</h3><div class="sub">The attempts and decision tokens below come from the selected simulation. Worker traces were not exported to Nasiko in these experiments.</div>
   <h3>Activity attempts</h3><table><tr><th>period</th><th>actor</th><th>activity</th><th>pid</th><th>outcome</th></tr>${at.map(a=>`<tr><td>${esc(a.period)}</td><td>${esc(a.actor)}</td><td>${esc(a.activity)}</td><td>${esc(a.pid)}</td><td>${esc(a.outcome)}</td></tr>`).join('')}</table>
   <h3>Token usage per decision</h3><table><tr><th>txn</th><th>mode</th><th>model</th><th>status</th><th>tokens</th></tr>${rows.map(({c,d})=>{ const mt=(d.decision||{})._meta||{}; const tu=mt.token_usage||{}; return `<tr><td>${esc(d.txn_id)}</td><td>${modeBadge(mt)}</td><td>${esc(mt.model||'')}</td><td>${esc(d.status)}</td><td>${esc(tu.total_tokens??'–')}</td></tr>`; }).join('')}</table>
   <details><summary>Dev status</summary>${devstatus ? `<div class="sub">updated ${esc(devstatus.updated)}</div>` + (devstatus.modules||[]).map(m=>`<div>• <b>${esc(m.name)}</b> · ${esc(m.state)} · ${esc(m.note||'')}</div>`).join('') : 'unavailable'}</details>
