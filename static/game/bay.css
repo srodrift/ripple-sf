@@ -80,3 +80,10 @@ button:hover,.roster button:hover,.archives a:hover{border-color:#288975;backgro
 #simid{width:132px}
 @media(max-width:1560px){#topbar{gap:9px;padding:0 10px}.stat{min-width:auto}.stat b{font-size:13px}#modes a{padding:6px 8px}#simid{width:108px}#topbar .pill{font-size:10px;padding:4px 7px}}
 @media(max-width:1290px){#topbar{flex-wrap:wrap;height:100px;align-content:center}#main{top:100px}}
+/* Keep effects off nested sprite viewports so WebKit retains their crop. */
+body.phase-starting #world svg,body.phase-interrupted #world svg{animation:none;filter:none}
+#world .room > svg{overflow:hidden}
+.vaultArt{background-repeat:no-repeat}
+#banner.rec a{color:inherit}
+#modes #liveMode[data-waiting]{background:transparent;color:#fff}
+#modes #recordMode[data-preview]{background:#ffda9f;color:#152f34}

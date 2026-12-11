@@ -69,7 +69,7 @@ def world(sim: str):
                     simulation_phase={"COMPLETED": "completed", "RUNNING": "running", "FAILED": "failed"}.get(st, "starting"),
                     recovered=any(a["outcome"] == "reconciled" for a in live["attempts"]))
         return live
-    online = worker_get("/health", 1.0) is not None
+    online = worker()["online"]
     w = worldview.build(sim, None, running=False)
     if not w.get("exists"):
         return {**w, "worker_online": online}
@@ -83,7 +83,8 @@ def world(sim: str):
     w.update(graph=c.get("graph", []), chains=c.get("chains", []), worker_online=online,
              simulation_phase="completed" if done else ("interrupted" if not online else "starting"),
              workflow_status=(status or {}).get("status") or (f"{c['status']} (last seen)" if c.get("status") else derived),
-             graph_cached=bool(c), graph_cached_at=c.get("at"))
+             graph_cached=bool(c), graph_cached_at=c.get("at"),
+             recovered=any(a["outcome"] == "reconciled" for a in w["attempts"]))
     return w
 
 

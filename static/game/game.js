@@ -16,6 +16,19 @@ function store(k, v){ try { if (v===undefined) return localStorage.getItem(k); l
 const qs = new URLSearchParams(location.search);
 let SIM = qs.get('sim') || store('ripple.sim') || 'ripple-demo-1330';
 const recorded = qs.has('recorded');
+let snapshotId = '', worldRequest = 0;
+const readOnly = () => recorded || !!snapshotId;
+const cachedSnapshots = new Map();
+async function savedWorld(id){
+  if(cachedSnapshots.has(id)) return cachedSnapshots.get(id);
+  const data = await api('GET','/api/recorded/'+encodeURIComponent(id));
+  if(!data?.recorded || data.final_status?.status!=='COMPLETED' || data.world?.id!==id ||
+     !data.world.metrics?.reconciliation?.ok || !data.world.citizens?.length) return null;
+  const result = {...data.world, workflow_status:'COMPLETED',simulation_phase:'completed',
+    recovered:data.world.attempts.some(a=>a.outcome==='reconciled')};
+  cachedSnapshots.set(id,result);
+  return result;
+}
 function portrait(id){
   const i = ['daniel','leo','maya','priya','ruth','tomas'].indexOf(id);
   return i<0 ? '' : `<span aria-hidden="true" class="face" style="background-position:${i%3*50}% ${i>=3?100:0}%"></span>`;
@@ -29,7 +42,7 @@ const fallback = saved.includes(SIM) ? SIM : 'ripple-stress-1400';
 $('#recordMode').href = '/?recorded&sim='+fallback;
 $('#liveMode').href = '/?lab='+encodeURIComponent(preset)+'&sim='+encodeURIComponent(store('ripple.lastLive') || SIM);
 $(recorded?'#recordMode':'#liveMode').setAttribute('aria-current','page');
-$(recorded?'#recordMode':'#liveMode').onclick = e => e.preventDefault();
+$(recorded?'#recordMode':'#liveMode').onclick = e => { e.preventDefault(); if (!recorded) select({type:'room',id:'cityhall'}); };
 let followId = '';
 let positions = {};      // id -> {x,y}
 let prevActivity = {};
@@ -45,7 +58,7 @@ $('#simid').addEventListener('change', e => switchSim(e.target.value.trim()));
 function switchSim(id){
   if (!id) return; if(recorded){location.search="?recorded&sim="+encodeURIComponent(id); return;} SIM = id; store('ripple.sim', id); $('#simid').value = id;
   try { history.replaceState(null, '', '?sim=' + encodeURIComponent(id)); } catch(e) {}
-  lastSig = ''; world = null; monitor = null; seenEvents = new Set(); firstLoad = true; prevActivity = {};
+  lastSig = ''; snapshotId=''; world = null; monitor = null; seenEvents = new Set(); firstLoad = true; prevActivity = {};
   pollWorld(); pollMonitor();
 }
 
@@ -322,19 +335,28 @@ function renderTop(){
   $('#s-wb-wrap').title = wb ? `${wb.formula}\n\nLimitations: ${wb.limitations||''}` : 'not available';
   const br = m.business_revenue_weekly;
   $('#s-cafe').textContent = br ? `${money(br.before)} → ${money(br.after)}` : '–';
+  if(world?.exists===false) for(const key of ['pop','period','pol','wb','cafe']) $('#s-'+key).textContent='–';
   updateLaunch();
   const cat = (world && world.policy && world.policy.category) || '';
   let sb = document.getElementById('scen-badge'); if (!sb) { sb = document.createElement('span'); sb.id = 'scen-badge'; sb.className = 'pill'; $('#phase-badge').before(sb); }
   sb.hidden = !cat; sb.textContent = cat==='stress' ? 'STRESS TEST · hypothetical' : cat==='hypothetical' ? 'Hypothetical scenario' : cat==='actual' ? 'Actual SF policy' : cat; sb.title = (world && world.policy && (world.policy.title||world.policy.summary)) || '';
   sb.style.background = cat==='actual' ? '#dcefe1' : '#fbe7c8'; sb.style.color = cat==='actual' ? '#2f6b41' : '#8a5a12';
   const ph = phase(); const pb = $('#phase-badge');
-  pb.textContent = recorded ? 'Read only' : world?.exists===false ? (pendingRun===SIM?'Awaiting data':'Ready to configure') : ph==='completed' ? 'Simulation complete' : ph; pb.className = 'pill ' + (ph==='completed' ? 'done' : ph==='interrupted'||ph==='failed' ? 'off' : 'on');
+  pb.textContent = snapshotId ? 'Recorded fallback' : recorded ? 'Read only' : world?.exists===false ? (pendingRun===SIM?'Awaiting data':'Ready to configure') : ph==='completed' ? 'Simulation complete' : ph; pb.className = 'pill ' + (ph==='completed' ? 'done' : ph==='interrupted'||ph==='failed' ? 'off' : 'on');
   document.body.className = 'phase-' + ph;
+  $('#liveMode').toggleAttribute('data-waiting',!!snapshotId);
+  $('#recordMode').toggleAttribute('data-preview',!!snapshotId);
   const ban = $('#banner');
-  if (ph==='interrupted') { ban.hidden = false; ban.className = 'int'; ban.textContent = 'Worker interrupted · last committed state preserved in the vault'; wasInterrupted = true; }
+  if(!recorded && !snapshotId && world?.exists && world.worker_online===false && ph==='completed'){
+    ban.hidden=false; ban.className='rec';
+    ban.textContent='Worker offline · completed local ledger · '+SIM;
+  } else if (snapshotId) {
+    ban.hidden=false; ban.className='rec';
+    ban.innerHTML=`Worker offline · Recorded snapshot · <a href="/?recorded&sim=${snapshotId}">${snapshotId} ↗</a>`;
+  } else if (ph==='interrupted') { ban.hidden = false; ban.className = 'int'; ban.textContent = 'Worker interrupted · last committed state preserved in the vault'; wasInterrupted = true; }
   else if (world && world.recovered && workerOnline && (wasInterrupted || (Date.now()-recShownAt < 6000))) {
     if (wasInterrupted) { recShownAt = Date.now(); wasInterrupted = false; }
-    ban.hidden = false; ban.className = 'rec'; ban.textContent = 'Recovered: same Diagrid instance, no duplicate effects';
+    ban.hidden = false; ban.className = 'rec'; ban.textContent = 'Worker reconnected · activity reconciled'+(m.duplicate_effects===0?' · no duplicate effects':'');
   } else if (ph==='failed') { ban.hidden = false; ban.className = 'int'; ban.textContent = 'Simulation failed · see Observatory'; }
   else if (world && world.exists===false) { ban.hidden = false; ban.className = ''; ban.textContent = pendingRun===SIM ? 'Request sent · waiting for workflow data · '+SIM : 'Live mode · choose a scenario in City Hall'; }
   else ban.hidden = true;
@@ -363,7 +385,7 @@ $('#timeline').addEventListener('click', e => {
 /* ---------- side panel ---------- */
 function renderPanel(){
   const P = $('#panel');
-  if (document.activeElement && P.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return; // don't clobber typing
+  if (P.contains(document.activeElement) && document.activeElement.matches("textarea,select,input:not([type=radio]):not([type=checkbox])")) return; // don't clobber typing
   if (!world) { P.innerHTML = '<h2>Loading…</h2><div class="sub">Waiting for /api/world/' + esc(SIM) + '</div>'; return; }
   const s = selected; let h = '';
   if (s.type==='citizen' && cz(s.id)) h = citizenPanel(cz(s.id));
@@ -375,7 +397,7 @@ function renderPanel(){
   P.innerHTML = h + (s.type==='overview' ? `<h3>Recorded experiments</h3>
     <div class="archives">${links.map(([key,label])=>`<a href="/records${recorded?query:''}#${key}">${label} ↗</a>`).join('')}</div>
     <a class="mode" href="${esc($(recorded?'#liveMode':'#recordMode').href)}">${recorded?'Return to live view':'Open saved city snapshot'} →</a>` : '');
-  if (recorded && s.id==='cityhall'){
+  if (readOnly() && s.id==='cityhall'){
     P.querySelector('#labcrash')?.closest('label').remove();
     P.querySelectorAll('button,textarea,input:not([name=labp]),select').forEach(el=>el.disabled=true);
 
@@ -394,16 +416,20 @@ function renderPanel(){
 }
 function overviewPanel(){
   const pulse = world.pulse || {}; const st = rippleStory();
-  return `<h2>San Francisco</h2><div class="sub">${recorded?'Recorded snapshot':'Simulation'} · ${esc(SIM)}</div>
+  return `<h2>San Francisco</h2><div class="sub">${readOnly()?'Recorded snapshot':'Simulation'} · ${esc(snapshotId||SIM)}</div>
   <h3>Residents</h3><div class="roster">${citizens().map(c=>`<button data-cz="${esc(c.id)}" title="${esc(c.name)} · ${esc(whereLabel(c))}">${portrait(c.id)}<b>${esc(firstName(c))}</b><small>${esc((c.activity||'').replaceAll('_',' '))}</small></button>`).join('')}</div>
   <h3>Ripple</h3>${storyHtml(st)}
   <h3>Society Health Monitor</h3>${monitorHtml(true)}
-  <details><summary class="sub">Society Pulse alerts (${(pulse.alerts||[]).length})</summary>${(pulse.alerts||[]).map(a=>`<div class="card alert">${esc(a.text)}<div class="sub">evidence: ${(a.evidence_txn_ids||[]).map(esc).join(', ')}</div></div>`).join('') || '<div class="mut">none</div>'}</details>`;
+  ${!Array.isArray(pulse.alerts)?'<div class="sub">No pulse data.</div>':`<details><summary class="sub">Society Pulse alerts (${(pulse.alerts||[]).length})</summary>${(pulse.alerts||[]).map(a=>`<div class="card alert">${esc(a.text)}<div class="sub">evidence: ${(a.evidence_txn_ids||[]).map(esc).join(', ')}</div></div>`).join('') || '<div class="mut">none</div>'}</details>`}`;
 }
 function monitorHtml(compact){
-  if (recorded) return '<div class="sub">Snapshot only. Live monitoring is unavailable.</div>';
-  if (!monitor) return '<div class="mut">Monitor not available.</div>';
+  if (readOnly()) return '<div class="sub">Snapshot only. Live monitoring is unavailable.</div>';
+  if (!world?.exists || !citizens().length || !monitor || monitor.exists===false ||
+      monitor.sim!==SIM || !Array.isArray(monitor.alerts) || !workerOnline ||
+      ['interrupted','failed'].includes(phase()))
+    return '<div class="mut">Health unavailable · no current assessment.</div>';
   const al = monitor.alerts || [];
+  if (!al.length && monitor.healthy!==true) return '<div class="mut">Health unavailable.</div>';
   if (!al.length) return `<div class="card">Healthy · no threshold crossed</div>`;
   if (compact) return al.map(a => { const b = +a.baseline, c = +a.current, mx = Math.max(Math.abs(b), Math.abs(c)) || 1; const icon = {household_hardship:'🏠', transit_affordability:'🚋', employment_shock:'⏱', business_pressure:'☕', wellbeing:'♥'}[a.type] || '!';
     return `<div class="card alert" style="padding:7px 10px"><div style="display:flex;justify-content:space-between;align-items:center"><span>${icon} <b>${esc(a.name||a.entity)}</b> <span class="sub">${esc(a.metric)}</span></span><span class="badge b-rej">${a.change>0?'+':''}${esc(a.change)}</span></div>
@@ -572,6 +598,11 @@ function updateLaunch(){
   const target=new URL($('#liveMode').href);
   target.searchParams.set('lab',preset);
   $('#liveMode').href=target.href;
+  if(snapshotId && $('#btn-labrun')){
+    $('#btn-labrun').disabled=true;
+    status.textContent='Recorded preview · worker offline. Live controls reconnect automatically on port 5002.';
+    return;
+  }
   if(recorded){
     $('#openLab').href=target.href;
     status.textContent='Recorded results stay unchanged. Switch modes to launch the selected scenario.';
@@ -592,7 +623,7 @@ function newInstanceId(name){
 }
 
 async function launch(){
-  if(recorded || sending || pendingRun || !workerOnline || $('#btn-labrun').disabled) return;
+  if(readOnly() || sending || pendingRun || !workerOnline || $('#btn-labrun').disabled) return;
   const id=newInstanceId(preset);
   const body={id,lab:preset};
   if(crashArmed) body.crash_citizen='priya';
@@ -646,13 +677,13 @@ $('#btn-obs').onclick = async () => {
   <h3>Token usage per decision</h3><table><tr><th>txn</th><th>mode</th><th>model</th><th>status</th><th>tokens</th></tr>${rows.map(({c,d})=>{ const mt=(d.decision||{})._meta||{}; const tu=mt.token_usage||{}; return `<tr><td>${esc(d.txn_id)}</td><td>${modeBadge(mt)}</td><td>${esc(mt.model||'')}</td><td>${esc(d.status)}</td><td>${esc(tu.total_tokens??'–')}</td></tr>`; }).join('')}</table>
   <details><summary>Dev status</summary>${devstatus ? `<div class="sub">updated ${esc(devstatus.updated)}</div>` + (devstatus.modules||[]).map(m=>`<div>• <b>${esc(m.name)}</b> · ${esc(m.state)} · ${esc(m.note||'')}</div>`).join('') : 'unavailable'}</details>
   <details><summary>Dev: crash worker</summary><button class="no" id="btn-crash">Kill worker (local dev)</button></details>`);
-  if(recorded){ $('#btn-crash').closest('details').remove(); return; }
+  if(readOnly()){ $('#btn-crash').closest('details').remove(); return; }
   const bc = $('#btn-crash'); if (bc) bc.onclick = async () => { if (!confirm('Kill the worker process? (local dev only)')) return; const r = await api('POST','/api/crash',{}); bc.insertAdjacentHTML('afterend', `<div class="sub">${esc(r?r.note:'request failed')}</div>`); };
 };
 
 /* ---------- polling ---------- */
 async function api(method, url, body){
-  if (recorded && method !== "GET") return null;
+  if (readOnly() && method !== "GET") return null;
   try {
     const r = await fetch(url, {method, headers: body?{'Content-Type':'application/json'}:{}, body: body?JSON.stringify(body):undefined});
     if (!r.ok) return null; return await r.json();
@@ -660,8 +691,32 @@ async function api(method, url, body){
 }
 let lastSig = '';
 async function pollWorld(){
-  const sim = SIM; const d = await api('GET', `/api/world/${encodeURIComponent(sim)}`);
-  if (!d || sim !== SIM) return;
+  const seq=++worldRequest, sim = SIM; let d = await api('GET', `/api/world/${encodeURIComponent(sim)}`);
+  if (sim !== SIM || seq!==worldRequest) return;
+  const previousSnapshot = snapshotId;
+  if(d && typeof d.worker_online==='boolean') workerOnline=d.worker_online;
+  let nextSnapshot='';
+  if (!d || (!d.exists && !d.worker_online)){
+    if (world?.exists && !snapshotId && world.id===sim){
+      // Never replace an active run with another experiment on a disconnect.
+      d={...world,worker_online:false,simulation_phase:phase()==='completed'?'completed':'interrupted'};
+    } else if (!pendingRun) {
+      const id=saved.includes(sim)?sim:'ripple-stress-1400';
+      const snapshot=await savedWorld(id);
+      if (sim!==SIM || seq!==worldRequest) return;
+      if(snapshot){ nextSnapshot=id; d=snapshot; }
+    }
+  }
+  if (!d) d={id:sim,exists:false,worker_online:false};
+  snapshotId=nextSnapshot;
+  if (previousSnapshot!==snapshotId){
+    if(snapshotId) $('#recordMode').href='/?recorded&sim='+snapshotId;
+    monitor=null; firstLoad=true; seenEvents.clear(); positions={};
+    if ($('#panel').contains(document.activeElement)) document.activeElement.blur();
+    if ($('#modal') && !$('#modal').hidden) $('#modal').hidden=true;
+    lastSig='';
+  }
+  if (!d.exists || snapshotId || !d.worker_online) monitor=null;
   if (pendingRun===sim && !d.exists && d.worker_online){
     const check=await api('GET','/api/status/'+encodeURIComponent(sim));
     if(sim!==SIM) return;
@@ -676,12 +731,12 @@ async function pollWorld(){
   world = d;
   try {
     renderTop(); renderWorld(); renderTimeline(); processNewEvents();
-    const sig = JSON.stringify([d.events && d.events.length, d.citizens && d.citizens.map(c=>c.activity), d.simulation_phase, d.metrics && d.metrics.periods_completed, selected]);
+    const sig = JSON.stringify([snapshotId,d.exists,d.worker_online,d.events && d.events.length, d.citizens && d.citizens.map(c=>c.activity), d.simulation_phase, d.metrics && d.metrics.periods_completed, selected]);
     if (sig !== lastSig) { lastSig = sig; renderPanel(); }
   } catch(e) { console.error(e); }
 }
 async function pollWorker(){ const d = await api('GET','/api/worker'); workerOnline = d?.online===true; updateLaunch(); }
-async function pollMonitor(){ const sim=SIM; const d = await api('GET', `/api/monitor/${encodeURIComponent(sim)}`); if(sim!==SIM) return; monitor = d; if (world) { renderWorld(); } }
+async function pollMonitor(){ if(readOnly() || !world?.exists || !workerOnline){monitor=null;return;} const sim=SIM; const d = await api('GET', `/api/monitor/${encodeURIComponent(sim)}`); if(sim!==SIM || readOnly() || !workerOnline) return; monitor = d; if (world) { renderWorld(); } }
 async function loadLab(){ labOpts = await api('GET','/api/lab/options'); }
 // re-render panel when monitor arrives
 const _pm = pollMonitor;
@@ -691,20 +746,21 @@ $('#vaultLink').onclick = () => select({type:'room',id:'vault'});
 pollWorker();
 setInterval(pollWorker,recorded?5000:1500);
 if (recorded) {
-  Promise.all([api('GET','/api/recorded/'+encodeURIComponent(SIM)),loadLab()]).then(([data])=>{
-    if (!data?.recorded) {
+  Promise.all([savedWorld(SIM),loadLab()]).then(([data])=>{
+    if (!data) {
       $('#panel').innerHTML = '<h2>Snapshot unavailable</h2><a href="/records">Browse recorded experiments</a>';
       return;
     }
-    const status = data.final_status.status;
-    world = {...data.world,workflow_status:status,simulation_phase:status.toLowerCase(),
-      recovered:data.world.attempts.some(a=>a.outcome==='reconciled')};
+    world = data;
     renderTop(); renderWorld(); renderTimeline(); renderPanel();
   });
 } else {
-setInterval(pollWorld, 1500); setInterval(async ()=>{ const before = JSON.stringify(monitor&&monitor.alerts); await _pm(); if (JSON.stringify(monitor&&monitor.alerts)!==before) renderPanel(); }, 5000);
+async function refreshWorld(){
+  try { await pollWorld(); } finally { setTimeout(refreshWorld,1500); }
+}
+ setInterval(async ()=>{ const before = JSON.stringify(monitor); await _pm(); if (JSON.stringify(monitor)!==before) renderPanel(); }, 5000);
 loadLab().then(()=>{ if (selected.id==='cityhall') renderPanel(); });
-pollWorld().then(()=>pollMonitor()).then(()=>renderPanel());
+refreshWorld().then(()=>pollMonitor()).then(()=>renderPanel());
 }
 window.__ripple = {select, get world(){return world;}, get monitor(){return monitor;}, drawRipple};
 })();
