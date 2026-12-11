@@ -5,7 +5,9 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; APP="$(cd "$HERE/.." && pwd)"
 ID="${1:-ripple-$(date +%H%M%S)}"; CRASH="${2:-priya}"; LAB="${3:-}"   # optional Policy Lab preset, e.g. stress-combo
-EV="$APP/evidence/$ID"; mkdir -p "$EV"
+EV="$APP/evidence/$ID"
+[ -e "$EV" ] && { echo "Evidence for $ID already exists; use a NEW instance id (reusing one only attaches to the finished run)."; exit 1; }
+mkdir -p "$EV"
 API=http://localhost:5002; RUNFILE=ripple.yaml
 # Diagrid orgs have a per-region project cap (ours: 3). RIPPLE runs as its own app ID ("ripple")
 # inside an existing project; override with DIAGRID_PROJECT=...

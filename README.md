@@ -198,7 +198,7 @@ simulation; an approval only applies to a new simulation branch.
 ## Results
 
 Fill these rows only from `evidence/<instance-id>/` produced by
-`scripts/proof_ripple.sh`. Blank = not yet run.
+`scripts/proof_ripple.sh`.
 
 | Run | Where | Agent mode | Final status | Priya P1 executions | Reconciled | Ledger txns | Duplicate effects | Reconciles |
 |---|---|---|---|---|---|---|---|---|
@@ -210,6 +210,8 @@ Emergent chains recorded in those runs (from the Relate graph via `scripts/proof
 
 - **1330:** Daniel cut café spending (−$200/wk cohort) and Priya cut trips and café visits (−$600/wk cohort). The $21 minimum wage then raised Maya's income by $47.26/wk, and Fogline Café cut her hours (−$105/wk). Maya's period-3 proposal would have left her budget $2/wk short, so the rules rejected it. Health Monitor: Maya's weekly balance went from $38.24 to −$5.00, and Fogline's margin from $700 to −$42.26/wk.
 - **1400:** All six citizens changed their transport. The $25 wage raised Maya's income by $183.26/wk and Tomás's by $37/wk. The café then cut Maya's hours (−$125/wk). Maya's and Tomás's period-3 proposals asked for more trip cuts than they had available, so both were rejected.
+
+**Note:** `proof_ripple.sh` was accidentally run a second time with the instance ID `ripple-stress-1400`. That second run started nothing: it overwrote that folder's `01-start.json` and appended a block to `summary.txt` that recounts the first run's log lines. See [`evidence/ripple-stress-1400/NOTE-repeated-invocation.md`](evidence/ripple-stress-1400/NOTE-repeated-invocation.md). `evidence/ripple-demo-1340/` is an attempt that never started, because the org's 3-project cap stopped it; it's kept for transparency. The script now refuses to reuse an instance ID.
 
 Evidence lives in `evidence/<instance-id>/`: summary, worker logs from before and after the crash, final status and world snapshot.
 
