@@ -98,6 +98,64 @@ def scenarios():
     return worker_get("/ripple/scenarios") or {"note": "worker offline"}
 
 
+# Independent v2 worker. These endpoints never write to the v1 simulation API.
+PRICING_WORKER = os.environ.get("RIPPLE_PRICING_WORKER_URL", "http://127.0.0.1:5003")
+
+def pricing_get(path, timeout=2):
+    try:
+        r=requests.get(PRICING_WORKER+path,timeout=timeout)
+        return r.json() if r.ok else None
+    except (requests.RequestException, ValueError):
+        return None
+
+@app.get("/api/pricing/worker")
+def pricing_worker():
+    health=pricing_get("/health") or {}
+    online=health.get("ok") is True and health.get("mode")=="pricing-v2"
+    return dict(online=online,model_configured=online and health.get("model_configured") is True)
+
+class PricingStart(BaseModel):
+    id: str
+    config: dict
+
+@app.post("/api/pricing/start")
+def pricing_start(req: PricingStart):
+    import pricing_state as ps
+    try:
+        ps.validate_id(req.id)
+        cfg=ps.normalize(req.config)
+    except ValueError as e:
+        raise HTTPException(400,str(e))
+    if cfg["recovery_test"]:
+        raise HTTPException(403,"use explicit local recovery proof instructions")
+    if not pricing_worker()["model_configured"]:
+        raise HTTPException(503,"pricing worker or model configuration unavailable")
+    try:
+        r=requests.post(PRICING_WORKER+"/pricing/start",json={"id":req.id,"config":cfg},timeout=10)
+        return JSONResponse(r.json(),status_code=r.status_code)
+    except (requests.RequestException,ValueError):
+        raise HTTPException(503,"start unconfirmed; inspect requested run ID before retrying")
+
+@app.get("/api/pricing/world/{run}")
+def pricing_world(run: str):
+    import pricing_state as ps
+    import pricing_view
+    try:ps.validate_id(run)
+    except ValueError as e:raise HTTPException(400,str(e))
+    online=pricing_worker()["online"]
+    status=(pricing_get("/pricing/status/"+run) or {}).get("status") if online else None
+    graph=pricing_get("/pricing/graph/"+run) if online and ps.get_run(run) else None
+    return pricing_view.build(run,online,status,graph.get("edges") if graph else None)
+
+@app.get("/api/pricing/export/{run}")
+def pricing_export(run: str):
+    import pricing_state as ps
+    try:ps.validate_id(run)
+    except ValueError as e:raise HTTPException(400,str(e))
+    data=pricing_get("/pricing/export/"+run,5)
+    if not data:raise HTTPException(409,"authenticated completed pricing run required")
+    return JSONResponse(data,headers={"Content-Disposition":f'attachment; filename="{run}.json"'})
+
 @app.get("/api/pricing/evaluate")
 def pricing_evaluation(fare: int = 500, wage: int = 2500, increase: int = 5,
                        discount: int = 15, target: str = "leo", cash: int = 300000,
