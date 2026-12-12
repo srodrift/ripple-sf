@@ -87,3 +87,15 @@ body.phase-starting #world svg,body.phase-interrupted #world svg{animation:none;
 #banner.rec a{color:inherit}
 #modes #liveMode[data-waiting]{background:transparent;color:#fff}
 #modes #recordMode[data-preview]{background:#ffda9f;color:#152f34}
+
+/* Explainable city; original ambient animations and artwork unchanged. */
+#sceneControls{position:absolute;left:13px;bottom:13px;z-index:4;display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:min(440px,75%);padding:9px 12px;border-radius:14px;background:#142a30ed;color:#fff;cursor:default;font-size:11px}
+#sceneControls button{font:inherit;background:#fffdf6;color:#175f59;border-radius:9px;padding:5px 8px}
+#sceneControls small{display:block;flex-basis:100%;color:#e4e4df;line-height:1.4}
+#sceneControls label{display:flex;gap:4px;align-items:center}
+#sceneControls button[aria-pressed=true]{background:#f2d8a6;color:#563d21}
+.activity-card p{margin:6px 0;line-height:1.5}.txn-ref{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}
+#timeline .tl-m[aria-current=true]{outline:2px solid #ffcf70;z-index:2}
+#bubbles .bubble.pending rect{stroke:#e9b870;stroke-dasharray:3 2}
+#bubbles .bubble:focus{outline:2px solid #ffcf70}
+@media(prefers-reduced-motion:reduce){.cz,.cz *,.veh,.elev,.fog,.ripple-path{animation:none!important;transition:none!important}}

@@ -46,6 +46,19 @@ $(recorded?'#recordMode':'#liveMode').onclick = e => { e.preventDefault(); if (!
 let followId = '';
 let positions = {};      // id -> {x,y}
 let prevActivity = {};
+let travelPaused=false,representativeRoutines=true;
+const E=window.RippleActivity;
+function evidence(c){return E.activity(c,world||{},readOnly(),representativeRoutines);}
+function canTravel(){return !travelPaused&&!readOnly()&&workerOnline===true&&phase()==='running';}
+function stopTravel(g,p){g._tok=(g._tok||0)+1;g._walking=false;g.classList.remove('walking','riding');g.style.transitionDuration='0s';if(p)g.style.transform=`translate(${p.x}px,${p.y}px)`;}
+function showEvidence(txn){
+ const ev=events().find(e=>e.txn_id===txn&&e.kind==='decision')||events().find(e=>e.txn_id===txn);
+ if(ev){select({type:'event',ev});renderTimeline();return;}
+ const c=citizens().find(c=>decisions(c).some(d=>d.txn_id===txn));
+ if(c){select({type:'transaction',id:c.id,txn});renderTimeline();}
+}
+$('#pauseTravel').onclick=()=>{travelPaused=!travelPaused;$('#pauseTravel').textContent=travelPaused?'Resume travel':'Pause travel';$('#pauseTravel').setAttribute('aria-pressed',String(travelPaused));if(travelPaused)document.querySelectorAll('#people .cz').forEach(g=>stopTravel(g,positions[g.dataset.id]));if(world){renderWorld();renderPanel();}};
+$('#routines').onchange=e=>{representativeRoutines=e.target.checked;if(world){renderWorld();renderPanel();}};
 let seenEvents = new Set(), firstLoad = true;
 let wasInterrupted = false, recShownAt = 0;
 let cityState = {proposal:null, rec:null, branch:null, msg:''};
@@ -58,7 +71,7 @@ $('#simid').addEventListener('change', e => switchSim(e.target.value.trim()));
 function switchSim(id){
   if (!id) return; if(recorded){location.search="?recorded&sim="+encodeURIComponent(id); return;} SIM = id; store('ripple.sim', id); $('#simid').value = id;
   try { history.replaceState(null, '', '?sim=' + encodeURIComponent(id)); } catch(e) {}
-  lastSig = ''; snapshotId=''; world = null; monitor = null; seenEvents = new Set(); firstLoad = true; prevActivity = {};
+  lastSig = ''; snapshotId=''; world = null; monitor = null; seenEvents = new Set(); firstLoad = true; prevActivity = {}; positions={}; document.querySelectorAll('#people .cz').forEach(g=>{stopTravel(g);g.remove();});
   pollWorld(); pollMonitor();
 }
 
@@ -82,7 +95,7 @@ function centerOn(x, y, s){
 $('#zin').onclick = () => zoomAt(1.25); $('#zout').onclick = () => zoomAt(0.8); $('#zfit').onclick = () => { followId=''; $('#follow').value=''; fit(); };
 wrap.addEventListener('wheel', e => { e.preventDefault(); const r = wrap.getBoundingClientRect(); wel.classList.add('nodrag'); zoomAt(e.deltaY < 0 ? 1.1 : 0.9, e.clientX - r.left, e.clientY - r.top); setTimeout(()=>wel.classList.remove('nodrag'), 50); }, {passive:false});
 let drag = null;
-wrap.addEventListener('mousedown', e => { if (e.button || e.target.closest('#sound,#zoomctl')) return; drag = {x:e.clientX, y:e.clientY, tx:view.tx, ty:view.ty, moved:false}; });
+wrap.addEventListener('mousedown', e => { if (e.button || e.target.closest('#sound,#zoomctl,#sceneControls')) return; drag = {x:e.clientX, y:e.clientY, tx:view.tx, ty:view.ty, moved:false}; });
 window.addEventListener('mousemove', e => { if (!drag) return; const dx = e.clientX-drag.x, dy = e.clientY-drag.y; if (Math.abs(dx)+Math.abs(dy) > 4) { drag.moved = true; wrap.classList.add('drag'); wel.classList.add('nodrag'); } if (drag.moved) { view.tx = drag.tx+dx; view.ty = drag.ty+dy; applyView(); } });
 window.addEventListener('mouseup', () => { setTimeout(()=>{ drag = null; }, 0); wrap.classList.remove('drag'); wel.classList.remove('nodrag'); });
 window.addEventListener('resize', fit);
@@ -91,6 +104,7 @@ fit();
 /* ---------- clicks in world ---------- */
 wel.addEventListener('click', e => {
   if (drag && drag.moved) return;
+  const bubble=e.target.closest('.bubble[data-txn]');if(bubble){showEvidence(bubble.dataset.txn);return;}
   const cz = e.target.closest('.cz,.bubble'); if (cz) { select({type:'citizen', id:cz.dataset.id}); return; }
   const room = e.target.closest('.room'); if (room) { select({type:'room', id:room.dataset.room}); }
 });
@@ -123,29 +137,17 @@ function alertsFor(id){ return ((monitor && monitor.alerts) || []).filter(a => a
 const R = A.ROOMS;
 function homeSlot(i){ const uw = R.apartments.w/6; return {x: R.apartments.x + i*uw + uw*0.72, y: A.floorY(R.apartments)}; }
 function computePositions(){
-  const list = citizens(); const pos = {};
-  let cafeN = 0, muniN = 0;
-  const cafeSlots = [80, 165, 250, 335].map(dx => ({x: R.cafe.x + dx, y: A.floorY(R.cafe)}));
-  const counter = [{x:R.cafe.x+R.cafe.w-205,y:A.floorY(R.cafe)-24},{x:R.cafe.x+R.cafe.w-135,y:A.floorY(R.cafe)-24}];
-  let counterN = 0;
-  list.forEach((c, i) => {
-    const b = baseline(c); const act = c.activity || 'home';
-    const emp = b.employer || c.employer;
-    let p, where;
-    if (act==='at_work') {
-      if (emp==='fogline') { const occ = (b.occupation||'').toLowerCase(); p = /cook|chef|kitchen/.test(occ) ? {x:R.cafe.x+R.cafe.w-215, y:A.floorY(R.cafe)-24} : /barista/.test(occ) ? {x:R.cafe.x+R.cafe.w-130, y:A.floorY(R.cafe)-24} : counter[counterN++ % 2]; where='cafe-staff'; }
-      else if (emp==='hospital') { p = {x:R.hospital.x+R.hospital.w-60, y:A.floorY(R.hospital)}; where='hospital'; }
-      else if (emp==='school') { p = {x:R.school.x+R.school.w-50, y:A.floorY(R.school)}; where='school'; }
-      else if (emp==='self') { p = homeSlot(i); where='home'; }
-      else { p = {x:R.offices.x+170, y:A.floorY(R.offices)}; where='offices'; }
-    } else if (act==='cafe') { p = cafeSlots[cafeN % 4]; if (cafeN>=4) p = {x:p.x+40, y:p.y-8}; cafeN++; where='cafe'; }
-    else if (act==='commuting') { p = {x: R.muni.x + 200 + (muniN++)*95, y: A.floorY(R.muni)}; where='muni'; }
-    else { p = homeSlot(i); where='home'; }
-    pos[c.id] = {x:p.x, y:p.y, where, home:homeSlot(i)};
-  });
-  return pos;
+ const pos={};
+ citizens().forEach(c=>{
+  const i=E.homes.indexOf(c.id);if(i<0)return;
+  const e=evidence(c),h=homeSlot(i),old=positions[c.id];let p=h;
+  if(e.location==='staff')p={x:R.cafe.x+R.cafe.w-(c.id==='maya'?130:215),y:A.floorY(R.cafe)-24};
+  if(e.location==='cafe')p={x:R.cafe.x+80+i*55,y:A.floorY(R.cafe)};
+  if(e.location==='muni')p={x:R.muni.x+90+i*83,y:A.floorY(R.muni)};
+  if(travelPaused&&old)p=old;
+  pos[c.id]={x:p.x,y:p.y,where:travelPaused&&old?old.where:e.location,home:h,visual:e};
+ });return pos;
 }
-
 /* ---------- path graph + state machine ----------
    Waypoints: each floor is a walkway at its floor line; floors connect only through the
    elevator shaft (x = SHAFT_X). A move between floors = walk to shaft, ride, walk out.
@@ -165,7 +167,7 @@ function walkPath(g, from, to){
   const token = (g._tok = (g._tok||0) + 1); let cur = {x:from.x, y:from.y};
   g._walking = true;
   const step = i => {
-    if (token !== g._tok) return;
+    if (token !== g._tok || !canTravel()) return;
     if (i >= legs.length) { g._walking = false; g.classList.remove('walking','riding'); g.style.transitionDuration = ''; return; }
     const L = legs[i]; const dist = Math.hypot(L.x-cur.x, L.y-cur.y);
     const dur = Math.max(0.3, Math.min(2.4, dist / (L.mode==='ride' ? 260 : 320)));
@@ -175,33 +177,29 @@ function walkPath(g, from, to){
   };
   step(0);
 }
-function whereLabel(c){ const p = positions[c.id]; if (!p) return '–'; return ({'cafe-staff':'Fogline Café (behind counter)', cafe:'Fogline Café (table)', muni:'Muni Station platform', home:`Apartments · ${firstName(c)}'s unit`, hospital:'Hospital (decorative)', school:'School (decorative)', offices:'Offices (decorative)'})[p.where] || p.where; }
-
-/* ---------- render world ---------- */
-function latestDecision(c){ const d = decisions(c); return d.length ? d[d.length-1] : null; }
-function shortAction(d){
-  if (!d) return '';
-  const dd = d.decision || {}; const parts = [];
-  const sg = v => (v>0?'+':'−') + Math.abs(v);
-  if (dd.muni_trips_change) parts.push('Muni ' + sg(dd.muni_trips_change));
-  if (dd.cafe_spend_change) parts.push('café ' + sg(dd.cafe_spend_change).replace(/(\d)/,'$$$1'));
-  if (dd.savings_change) parts.push('save ' + sg(dd.savings_change));
-  let a = parts.length ? parts.join(' · ') : (dd.action || '').replace(/_/g,' ');
-  if (d.status==='rejected') a = '✗ rejected: ' + a;
-  return a.length > 22 ? a.slice(0, 21) + '…' : a;
+function whereLabel(c){const p=positions[c.id],e=evidence(c);return travelPaused&&p?'Travel paused · display anchor: '+p.where:e.destination+' · '+e.source;}
+function activityCard(c){
+ const e=evidence(c);
+ return `<div class="card activity-card"><b>${esc(e.status)}</b><div class="sub">Home: ${esc(firstName(c))}'s own unit · ${esc(c.neighborhood||baseline(c).neighborhood||'')}</div><div class="sub">${esc(whereLabel(c))}</div><div>${esc(e.reason)}</div>${e.pending?'<p>Worker activity started; no new outcome has committed.</p>':''}${e.employment?`<div>${esc(e.employment.text)}</div><button data-txn="${esc(e.employment.txn_id)}">Employment evidence</button>`:''}<p>${esc(e.decisionReason)}</p>${e.latest?`<button data-txn="${esc(e.latest.txn_id)}">Inspect committed decision ↗</button><div class="sub txn-ref">${esc(e.latest.txn_id)}</div>`:''}${e.last?.status==='rejected'?`<div class="sub">Latest proposal rejected; no proposed effect applied. <button data-txn="${esc(e.last.txn_id)}">Inspect rejected proposal</button></div>`:''}</div>`;
+}
+function transactionDetails(txn){
+ const c=citizens().find(c=>decisions(c).some(d=>d.txn_id===txn));
+ if(!c)return '<div class="sub">Event evidence only; full transaction payload is not included in this snapshot.</div>';
+ const d=decisions(c).find(d=>d.txn_id===txn);
+ return `<h3>Ledger transaction</h3><div class="card"><b>${esc(d.status)} · ${esc(c.name)}</b> ${modeBadge(d.decision?._meta)}<div class="sub txn-ref">${esc(d.txn_id)}</div><p>${esc(d.decision?.reasoning||'')}</p><pre class="txn-ref">${esc(JSON.stringify(d.effects||{},null,2))}</pre></div><button data-cz="${esc(c.id)}">Open citizen</button>`;
 }
 function renderWorld(){
   if (!world) return;
   const pos = computePositions();
   const people = $('#people'); const plates = $('#nameplates');
-  const ids = citizens().map(c=>c.id);
+  const ids = citizens().filter(c=>E.homes.includes(c.id)).map(c=>c.id);
   // remove stale
   people.querySelectorAll('.cz').forEach(n => { if (!ids.includes(n.dataset.id)) n.remove(); });
   // home nameplates
-  plates.innerHTML = citizens().map((c,i) => { const h = homeSlot(i); const uw = R.apartments.w/6; const ux = R.apartments.x + i*uw; return `<g>${A.decor(c.id, ux, R.apartments.y, uw, R.apartments.y+R.apartments.h-30)}<rect x="${h.x-118}" y="${A.ROOMS.apartments.y+20}" width="0" height="0"/><text x="${h.x-36}" y="${A.ROOMS.apartments.y+102}" font-size="10" fill="#7a6355" text-anchor="middle" font-weight="700">${esc(firstName(c))}'s home</text></g>`; }).join('');
+  plates.innerHTML = citizens().filter(c=>ids.includes(c.id)).map(c => {const i=E.homes.indexOf(c.id); const h = homeSlot(i); const uw = R.apartments.w/6; const ux = R.apartments.x + i*uw; return `<g>${A.decor(c.id, ux, R.apartments.y, uw, R.apartments.y+R.apartments.h-30)}<rect x="${h.x-118}" y="${A.ROOMS.apartments.y+20}" width="0" height="0"/><text x="${h.x-36}" y="${A.ROOMS.apartments.y+102}" font-size="10" fill="#7a6355" text-anchor="middle" font-weight="700">${esc(firstName(c))}'s home</text></g>`; }).join('');
   const bubbles = [];
   citizens().forEach(c => {
-    const p = pos[c.id]; const b = baseline(c);
+    const p = pos[c.id]; if(!p)return; const e=p.visual;
     const bal = (metrics().weekly_balance||{})[c.id];
     const mood = bal!=null && bal < 0 ? 'worried' : 'ok';
     let g = document.getElementById('cz-'+c.id);
@@ -213,18 +211,21 @@ function renderWorld(){
       people.appendChild(g);
     }
     if (g.dataset.mood !== mood) { g.innerHTML = A.makeCitizen(c.id, mood, 1) + `<text class="nlabel" x="0" y="16" text-anchor="middle">${esc(firstName(c))}</text><g class="hb"></g>`; g.dataset.mood = mood; }
-    if (moved) walkPath(g, positions[c.id], p); else if (!g._walking) g.style.transform = `translate(${p.x}px,${p.y}px)`;
-    const act = c.activity || 'home';
-    g.dataset.state = stateFor(act, p.where);
-    g.classList.toggle('thinking', act==='evaluating' || act==='responding');
-    g.classList.toggle('working', act==='at_work' && (b.employer==='fogline'));
+    if(!canTravel())stopTravel(g,p);
+    else if(moved){g.style.transitionDuration='';walkPath(g,positions[c.id],p);}
+    else if(!g._walking){g.style.transitionDuration='';g.style.transform=`translate(${p.x}px,${p.y}px)`;}
+    g.dataset.state=e.pending?'think':p.where==='staff'?'work':p.where==='cafe'?'sit':p.where==='muni'?'wait':'idle';
+    g.classList.toggle('thinking',e.pending);
+    g.classList.toggle('working',p.where==='staff'&&!travelPaused);
+    let tt=g.querySelector('title');if(!tt){tt=document.createElementNS('http://www.w3.org/2000/svg','title');g.appendChild(tt);}tt.textContent=firstName(c)+' · '+e.status+' · '+e.source+' · '+e.reason;
     // hardship badge: only from monitor alerts
     const al = alertsFor(c.id).filter(a => a.type==='household_hardship');
     g.querySelector('.hb').innerHTML = al.length ? `<g transform="translate(-30,-92)"><circle r="9" fill="#d9534f" stroke="#fff" stroke-width="2"/><text y="4" text-anchor="middle" font-size="12" font-weight="900" fill="#fff">!</text><title>${esc(al[0].metric)}: ${al[0].baseline} → ${al[0].current}</title></g>` : '';
-    const d = latestDecision(c);
-    if (d) bubbles.push({id:c.id, text: shortAction(d), x:p.x, y:p.y-110, rej: d.status==='rejected'});
+    if(e.latest&&!g._walking)bubbles.push({id:c.id,text:e.bubble.slice(0,42),x:p.x,y:p.y-110,txn:e.latest.txn_id,detail:e.event?.text||e.decisionReason||'Committed decision'});
+    if(e.pending&&!g._walking&&!e.latest)bubbles.push({id:c.id,text:'Evaluating…',x:p.x,y:p.y-110,detail:'Started activity; no committed decision yet',pending:true});
   });
   positions = pos;
+  const bs=E.business(world,readOnly());$('#businessActivity').textContent='Fogline · '+bs.status;$('#businessActivity').title=bs.event?.text||'Activity indicator';$('#businessActivity').onclick=()=>{if(bs.event)showEvidence(bs.event.txn_id);else select({type:'room',id:'cafe'});};
   const press0 = ((monitor&&monitor.alerts)||[]).find(a => a.type==='business_pressure');
   const obst = Object.values(R).map(r => ({x:r.x+20, y:r.y+18, w:r.label.length*7.6+26, h:26}));
   obst.push({x:R.cafe.x+140, y:R.cafe.y+26, w:130, h:28}, {x:R.cafe.x+288, y:R.cafe.y+18, w:118, h:46});
@@ -262,11 +263,12 @@ function layoutBubbles(list, obstacles){
     let x = b.x - w/2, y = b.y - H; let found = false;
     for (let k = 0; k < 6 && !found; k++) for (const xo of [0, w*0.55, -w*0.55]) { const cx = b.x - w/2 + xo, cy = b.y - H - k*(H+4); if (!hit(cx, cy)) { x = cx; y = cy; found = true; break; } }
     placed.push({x, y, w});
-    out += `<g class="bubble${b.rej?' rej':''}" data-id="${b.id}"><line x1="${Math.max(x+10, Math.min(x+w-10, b.x))}" y1="${y+H}" x2="${b.x}" y2="${b.y+6}" stroke="#cfc4e8" stroke-width="1.2"/><rect x="${x}" y="${y}" width="${w}" height="${H}" rx="10"/><text x="${x+w/2}" y="${y+14}" text-anchor="middle">${esc(b.text)}</text></g>`;
+    out += `<g class="bubble${b.pending?' pending':''}" data-id="${esc(b.id)}"${b.txn?` data-txn="${esc(b.txn)}"`:''} role="button" tabindex="0" aria-label="${esc(b.detail)}"><line x1="${Math.max(x+10, Math.min(x+w-10, b.x))}" y1="${y+H}" x2="${b.x}" y2="${b.y+6}" stroke="#cfc4e8" stroke-width="1.2"/><rect x="${x}" y="${y}" width="${w}" height="${H}" rx="10"/><text x="${x+w/2}" y="${y+14}" text-anchor="middle">${esc(b.text)}</text><title>${esc(b.detail)}</title></g>`;
   });
   const g = $('#bubbles');
   g.querySelectorAll('.bubble').forEach(n => n.remove());
   g.insertAdjacentHTML('afterbegin', out);
+  g.querySelectorAll('.bubble').forEach(n=>n.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();n.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
 }
 
 /* ---------- ripple chain ---------- */
@@ -285,14 +287,14 @@ function storyHtml(st){
   if (!st) return '<div class="mut">No recorded causal chain yet.</div>';
   const chip = (t, neg) => `<span class="badge ${neg?'b-rej':'b-approved'}">${esc(t)}</span>`;
   const rows = [];
-  st.parts.forEach(p => rows.push(['☕', `<b>${esc((p.who||'').split(' ')[0])}</b> cut café visits`, p.amt ? chip(`${p.amt}/wk cohort`, String(p.amt).startsWith('-')) : '']));
+  st.parts.forEach(p => rows.push(['☕', `<b>${esc((p.who||'').split(' ')[0])}</b> reduced café spending`, p.amt ? chip(`${p.amt}/wk cohort`, String(p.amt).startsWith('-')) : '']));
   if (st.staff) { const t = st.staff.text; const h = (t.match(/hours by (\d+(?:\.\d+)?)/)||[])[1]; const inc = (t.match(/income ([-+]?\d[\d.,]*)\/wk/)||[])[1];
     rows.push(['🏪', `<b>Fogline</b> cut ${esc((st.empName||'').split(' ')[0])}'s hours${h?` by ${esc(h)} hours/wk`:''}`, inc ? chip(`${inc}/wk income`, true) : '']); }
   if (st.empLater) rows.push(['💭', `<b>${esc(st.empName.split(' ')[0])}</b> re-decided (W${st.empLater.period})`, st.empLater.kind==='rejected' ? chip('rejected by ledger rules', true) : chip(st.empLater.text.replace(/^.+? chose /,'').slice(0,26), false)]);
   return `<div class="card story" id="storycard" title="Click to replay the ripple">${rows.map((r,i)=>`<div class="srow"><span class="sic">${r[0]}</span><span class="stx">${r[1]}</span>${r[2]}</div>${i<rows.length-1?'<div class="sarrow">↓</div>':''}`).join('')}
   <details onclick="event.stopPropagation()"><summary class="sub">evidence</summary><div class="sub">${[...st.parts.map(p=>p.e), st.staff, st.empLater].filter(Boolean).map(e=>esc(e.txn_id)+' · '+esc(e.text)).join('<br>')}</div></details></div>`;
 }
-function drawRipple(){
+function drawRipple(){if(travelPaused)return;
   const st = rippleStory(); if (!st) return;
   const pts = [];
   st.parts.forEach(p => { const c = citizens().find(x => x.name===p.who); if (c && positions[c.id]) pts.push([positions[c.id].x, positions[c.id].y-40]); });
@@ -307,8 +309,8 @@ function drawRipple(){
   $('#paths').innerHTML = `<path class="ripple-path" d="${d}"/>`;
   clearTimeout(drawRipple._t); drawRipple._t = setTimeout(() => { $('#paths').innerHTML = ''; }, 5000);
 }
-function pulseRoom(id){ const n = document.getElementById(id); if (!n) return; n.classList.remove('pulse'); void n.getBBox(); n.classList.add('pulse'); setTimeout(()=>n.classList.remove('pulse'), 3200); }
-function highlight(ids){ document.querySelectorAll('.cz.hilite').forEach(n=>n.classList.remove('hilite')); ids.forEach(id => { const n = document.getElementById('cz-'+id); n && n.classList.add('hilite'); }); setTimeout(()=>document.querySelectorAll('.cz.hilite').forEach(n=>n.classList.remove('hilite')), 4000); }
+function pulseRoom(id){if(travelPaused)return; const n = document.getElementById(id); if (!n) return; n.classList.remove('pulse'); void n.getBBox(); n.classList.add('pulse'); setTimeout(()=>n.classList.remove('pulse'), 3200); }
+function highlight(ids){if(travelPaused)return; document.querySelectorAll('.cz.hilite').forEach(n=>n.classList.remove('hilite')); ids.forEach(id => { const n = document.getElementById('cz-'+id); n && n.classList.add('hilite'); }); setTimeout(()=>document.querySelectorAll('.cz.hilite').forEach(n=>n.classList.remove('hilite')), 4000); }
 function affectedByPolicy(e){
   const t = (e.text||'').toLowerCase();
   if (/fare|muni|sfmta/.test(t) && !/subsidy/.test(t)) return citizens().filter(c => (baseline(c).weekly_muni_trips||c.trips||0) > 0).map(c=>c.id);
@@ -319,7 +321,7 @@ function affectedByPolicy(e){
 function processNewEvents(){
   const ev = events(); const fresh = ev.filter(e => !seenEvents.has(e.id ?? e.txn_id+e.kind+e.text));
   ev.forEach(e => seenEvents.add(e.id ?? e.txn_id+e.kind+e.text));
-  if (firstLoad) { firstLoad = false; if (ev.some(e=>e.kind==='impact')) { setTimeout(()=>{ pulseRoom('cafe'); drawRipple(); }, 1200); } return; }
+  if(firstLoad){firstLoad=false;return;} if(travelPaused||!canTravel())return;
   if (fresh.some(e => e.kind==='impact' && e.actor==='fogline')) { pulseRoom('cafe'); drawRipple(); }
   const p = fresh.filter(e => e.kind==='policy'); if (p.length) { pulseRoom('cityhall'); highlight(affectedByPolicy(p[p.length-1])); }
 }
@@ -371,12 +373,13 @@ function renderTimeline(){
   const P = 3; let h = '<div class="tl-axis"></div>';
   for (let p = 0; p <= P; p++) h += `<div class="tl-tick" style="left:${3 + p*(84/P)}%">${p===0?'start':'Week '+p}</div>`;
   const byP = {};
-  ev.forEach((e,i) => { const p = Math.min(P, e.period||0); byP[p] = (byP[p]||0)+1; const k = byP[p]-1; h += `<div class="tl-m k-${esc(e.kind)}" data-i="${i}" title="W${e.period} ${esc(e.kind)}: ${esc(e.text)}" style="left:calc(${3 + p*(84/P)}% + ${8 + k*15}px)"></div>`; });
+  ev.forEach((e,i) => { const p = Math.min(P, e.period||0); byP[p] = (byP[p]||0)+1; const k = byP[p]-1; h += `<div class="tl-m k-${esc(e.kind)}" data-i="${i}" data-txn="${esc(e.txn_id||'')}"${selected.type==='event'&&selected.ev?.txn_id===e.txn_id?' aria-current="true"':''} role="button" tabindex="0" title="W${e.period} ${esc(e.kind)}: ${esc(e.text)}" style="left:calc(${3 + p*(84/P)}% + ${8 + k*15}px)"></div>`; });
   tl.innerHTML = h;
+  tl.querySelectorAll('.tl-m').forEach(n=>n.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();n.click();}});
 }
 $('#timeline').addEventListener('click', e => {
   const m = e.target.closest('.tl-m'); if (!m) return; const ev = events()[+m.dataset.i]; if (!ev) return;
-  select({type:'event', ev});
+  select({type:'event', ev});renderTimeline();
   if (ev.kind==='policy') { pulseRoom('cityhall'); highlight(affectedByPolicy(ev)); }
   else if (ev.kind==='impact') { pulseRoom(ev.actor==='fogline'?'cafe':'apartments'); drawRipple(); }
   else if (cz(ev.actor)) highlight([ev.actor]);
@@ -391,6 +394,7 @@ function renderPanel(){
   if (s.type==='citizen' && cz(s.id)) h = citizenPanel(cz(s.id));
   else if (s.type==='room') h = ({cafe:cafePanel, cityhall:cityPanel, muni:muniPanel, vault:vaultPanel, apartments:aptPanel}[s.id] || decoPanel)(s.id);
   else if (s.type==='event') h = eventPanel(s.ev);
+  else if (s.type==='transaction'&&cz(s.id))h='<h2>Transaction record</h2>'+transactionDetails(s.txn);
   else h = overviewPanel();
   const query = '?sim='+encodeURIComponent(SIM);
   const links = [['futures','Alternative Futures'],['diaries','Citizen Diaries'],['replay','Recovery Replay']];
@@ -417,7 +421,7 @@ function renderPanel(){
 function overviewPanel(){
   const pulse = world.pulse || {}; const st = rippleStory();
   return `<h2>San Francisco</h2><div class="sub">${readOnly()?'Recorded snapshot':'Simulation'} · ${esc(snapshotId||SIM)}</div>
-  <h3>Residents</h3><div class="roster">${citizens().map(c=>`<button data-cz="${esc(c.id)}" title="${esc(c.name)} · ${esc(whereLabel(c))}">${portrait(c.id)}<b>${esc(firstName(c))}</b><small>${esc((c.activity||'').replaceAll('_',' '))}</small></button>`).join('')}</div>
+  <h3>Residents</h3><div class="roster">${citizens().map(c=>`<button data-cz="${esc(c.id)}" title="${esc(c.name)} · ${esc(whereLabel(c))}">${portrait(c.id)}<b>${esc(firstName(c))}</b><small>${esc(evidence(c).status)}</small></button>`).join('')}</div>
   <h3>Ripple</h3>${storyHtml(st)}
   <h3>Society Health Monitor</h3>${monitorHtml(true)}
   ${!Array.isArray(pulse.alerts)?'<div class="sub">No pulse data.</div>':`<details><summary class="sub">Society Pulse alerts (${(pulse.alerts||[]).length})</summary>${(pulse.alerts||[]).map(a=>`<div class="card alert">${esc(a.text)}<div class="sub">evidence: ${(a.evidence_txn_ids||[]).map(esc).join(', ')}</div></div>`).join('') || '<div class="mut">none</div>'}</details>`}`;
@@ -459,8 +463,9 @@ function citizenPanel(c){
   const tokens = decs.reduce((s,d)=> s + (((d.decision||{})._meta||{}).token_usage||{}).total_tokens||0, 0);
   return `<div class="portrait">${portrait(c.id)}
    <div><h2>${esc(c.name)}</h2><div class="sub">${esc(b.occupation||'')} · ${esc(c.neighborhood||b.neighborhood||'')}${b.age?' · '+b.age:''}</div>
-   <div style="margin-top:6px"><span class="pill on">${esc((c.activity||'').replace('_',' '))}</span></div>
+   <div style="margin-top:6px"><span class="pill on">${esc(evidence(c).status)}</span></div>
    <button id="btn-follow" style="margin-top:8px">${followId===c.id?'Unfollow':'Follow'}</button></div></div>
+  ${activityCard(c)}
   ${alertsFor(c.id).map(a=>`<div class="card alert"><b>Monitor: ${esc(a.type.replace(/_/g,' '))}</b> · ${esc(a.metric)} ${esc(a.baseline)} → ${esc(a.current)} (threshold ${esc(a.threshold)})</div>`).join('')}
   ${idn.personality?`<h3>Personality</h3><div>${esc(idn.personality)}</div>`:''}
   ${idn.goals?`<h3>Goals</h3><div>${esc(idn.goals)}</div>`:''}
@@ -471,7 +476,7 @@ function citizenPanel(c){
    <span>Savings balance</span><span>${money(c.savings_balance)}</span><span>Weekly balance</span><span style="color:${bal<0?'#b33':'inherit'}">${money(bal)}</span></div>
   <h3>Simulated well-being</h3><div class="card">${wb==null?'–':wb.toFixed(2)}<div class="formula">0.5·[balance ≥ 0] + 0.25·[savings contrib ≥ baseline] + 0.25·[no assistance] = 0.5·${bal>=0?1:0} + 0.25·${savOk?1:0} + 0.25·${c.needs_assistance?0:1}</div></div>
   <h3>Recent decisions</h3>${decs.slice().reverse().map(d => { const dd = d.decision||{}; const tu = (dd._meta||{}).token_usage; return `<div class="card"><b>W${d.period}</b> ${esc((dd.action||'').replace(/_/g,' '))} ${modeBadge(dd._meta)} ${d.status==='rejected'?'<span class="badge b-rej">rejected</span>':''}
-     <div class="reason">“${esc(dd.reasoning||'')}”</div>${d.reason?`<div class="dec">${esc(d.reason)}</div>`:''}<div class="sub">${tu?`tokens ${tu.total_tokens} (prompt ${tu.prompt_tokens}, completion ${tu.completion_tokens})`:''} · ${esc(d.txn_id)}</div></div>`; }).join('') || '<div class="mut">none recorded</div>'}
+     <div class="reason">“${esc(dd.reasoning||'')}”</div>${d.reason?`<div class="dec">${esc(d.reason)}</div>`:''}<button data-txn="${esc(d.txn_id)}">Inspect evidence ↗</button><div class="sub">${tu?`tokens ${tu.total_tokens} (prompt ${tu.prompt_tokens}, completion ${tu.completion_tokens})`:''} · ${esc(d.txn_id)}</div></div>`; }).join('') || '<div class="mut">none recorded</div>'}
   <div class="sub">Total tokens across decisions: ${tokens}</div>
   <h3>Policy impacts & events</h3>${evs.map(e=>`<div class="card"><span class="badge k-${esc(e.kind)}" style="color:#fff">${esc(e.kind)}</span> W${e.period} ${esc(e.text)}</div>`).join('')||'<div class="mut">none</div>'}
   <h3>Relationships</h3>${(cons.length||graphCons.length) ? [...cons.map(x=>typeof x==='string'?x:`${x.rel||x.type||''} ${x.target||x.name||JSON.stringify(x)}`), ...graphCons.map(e=>`${e.rel} ${e.target}`)].map(t=>`<div>• ${esc(t)}</div>`).join('') : `<div class="mut">No graph edges in this run's data${b.employer?` · employer: ${esc(b.employer)}`:''}</div>`}
@@ -488,7 +493,7 @@ function cafePanel(){
   ${press.map(a=>`<div class="card alert"><b>Business pressure</b> · ${esc(a.metric)} ${esc(a.baseline)} → ${esc(a.current)} (threshold ${esc(a.threshold)})</div>`).join('')}
   <h3>Weekly (modeled)</h3><div class="card kv"><span>Revenue before</span><span>${money(bb.weekly_revenue)}</span><span>Revenue now</span><span>${money(biz.revenue)}</span>
   <span>Change</span><span>${money(m.business_revenue_change, true)}</span><span>Labor</span><span>${money(bb.weekly_labor_cost)} → ${money(biz.labor)}</span><span>Other costs</span><span>${money(biz.other_costs)}</span></div>
-  <h3>Employees</h3>${emps.map(c=>`<div class="card"><a href="#" data-cz="${c.id}">${esc(c.name)}</a> · ${esc(baseline(c).occupation||'')} · ${esc((c.activity||'').replace('_',' '))}</div>`).join('')||'<div class="mut">none</div>'}
+  <h3>Employees</h3>${emps.map(c=>`<div class="card"><a href="#" data-cz="${c.id}">${esc(c.name)}</a> · ${esc(baseline(c).occupation||'')} · ${esc(evidence(c).status)}</div>`).join('')||'<div class="mut">none</div>'}
   <h3>Customers</h3><div>${custs.map(c=>`<a href="#" data-cz="${c.id}">${esc(firstName(c))}</a> (${money(c.cafe_spend)}/wk)`).join(' · ')||'<span class="mut">none</span>'}</div>
   <h3>Business events</h3>${bev.map(e=>`<div class="card">W${e.period} ${esc(e.text)}<div class="sub">${esc(e.txn_id)}</div></div>`).join('')||'<div class="mut">none</div>'}
   <div class="sub">Decision attempts by fogline: ${batt.length}</div>
@@ -502,7 +507,7 @@ function muniPanel(){
   <span>Household transit spend / wk (modeled)</span><span>${money(ts.before)} → ${money(ts.after)}</span><span>Citizens who changed transport</span><span>${esc(m.citizens_changed_transport ?? '–')}</span></div>
   <div class="card">${esc(pol.summary||'')}</div>
   ${lib?`<div class="card"><b>${esc(lib.title)}</b> <span class="badge b-${esc(lib.kind)}">${esc(lib.kind)}</span><div class="sub">${esc(lib.status_text||'')}</div>${(lib.sources||[]).map(u=>`<div><a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a></div>`).join('')}</div>`:''}
-  <h3>Riders now commuting</h3><div>${citizens().filter(c=>c.activity==='commuting').map(c=>esc(c.name)).join(', ')||'<span class="mut">nobody is commuting in the current state</span>'}</div>`;
+  <h3>Modeled weekly travel</h3><div>${citizens().map(c=>`${esc(c.name)}: ${esc(c.trips)} trips/week`).join(' · ')||'<span class="mut">No trip data</span>'}</div><div class="sub">Weekly plans do not establish physical locations.</div>`;
 }
 function vaultPanel(){ return `<h2>Durable Memory Vault</h2><div class="vaultArt"></div><div class="sub">Committed ledger + Diagrid workflow state</div>` + recoveryHtml(); }
 function recoveryHtml(){
@@ -530,9 +535,9 @@ function recoveryHtml(){
   <h3>Reconciled attempts</h3>${recon.map(a=>`<div>• P${a.period} ${esc(a.actor)} ${esc(a.activity)} (pid ${esc(a.pid)})</div>`).join('')||'<div class="mut">none</div>'}
   <h3>Rejected proposals</h3>${rej.map(e=>`<div class="card">W${e.period} ${esc(e.text)}</div>`).join('')||'<div class="mut">none</div>'}${checkpoints}`;
 }
-function aptPanel(){ return `<h2>Residential Apartments</h2><div class="sub">Each modeled citizen has a home unit</div>` + citizens().map(c=>`<div class="card"><a href="#" data-cz="${c.id}">${esc(c.name)}</a> · ${esc(c.neighborhood||'')} · ${esc((c.activity||'').replace('_',' '))} · balance ${money((metrics().weekly_balance||{})[c.id])}</div>`).join(''); }
-function decoPanel(id){ return `<h2>${esc((R[id]||{}).label||id)}</h2><div class="card">Decorative · future expansion. This facility is not modeled in the simulation; no data is shown for it.</div>${citizens().filter(c=>positions[c.id]&&positions[c.id].where===id).map(c=>`<div>${esc(c.name)} is at work here (activity: at_work).</div>`).join('')}`; }
-function eventPanel(e){ return `<h2>${esc(e.kind)} · Week ${esc(e.period)}</h2><div class="card">${esc(e.text)}</div><div class="kv card"><span>actor</span><span>${esc(e.actor)}</span><span>txn</span><span style="word-break:break-all">${esc(e.txn_id)}</span></div>${e.kind==='impact'?`<h3>Ripple</h3>${storyHtml(rippleStory())}`:''}${cz(e.actor)?`<button data-cz="${e.actor}">Open ${esc(cz(e.actor).name)}</button>`:''}`; }
+function aptPanel(){ return `<h2>Residential Apartments</h2><div class="sub">Each modeled citizen has a home unit</div>` + citizens().map(c=>`<div class="card"><a href="#" data-cz="${c.id}">${esc(c.name)}</a> · ${esc(c.neighborhood||'')} · ${esc(evidence(c).status)} · balance ${money((metrics().weekly_balance||{})[c.id])}</div>`).join(''); }
+function decoPanel(id){ return `<h2>${esc((R[id]||{}).label||id)}</h2><div class="card">Decorative · future expansion. This facility is not modeled in the simulation; no data is shown for it.</div>`; }
+function eventPanel(e){ return `<h2>${esc(e.kind)} · Week ${esc(e.period)}</h2><div class="card">${esc(e.text)}</div><div class="kv card"><span>actor</span><span>${esc(e.actor)}</span><span>txn</span><span style="word-break:break-all">${esc(e.txn_id)}</span></div>${transactionDetails(e.txn_id)}${e.kind==='impact'?`<h3>Ripple</h3>${storyHtml(rippleStory())}`:''}${cz(e.actor)?`<button data-cz="${e.actor}">Open ${esc(cz(e.actor).name)}</button>`:''}`; }
 
 function cityPanel(){
   const lib = (world.policies && world.policies.length) ? world.policies : [];
@@ -568,6 +573,7 @@ function proposalHtml(p){
    <div class="sub">Approvals never mutate this run; a branch starts from the same baseline.</div></div>`;
 }
 function bindPanel(){
+  document.querySelectorAll('#panel [data-txn]').forEach(a=>a.onclick=()=>showEvidence(a.dataset.txn));
   document.querySelectorAll('#panel [data-cz]').forEach(a => a.onclick = e => { e.preventDefault(); select({type:'citizen', id:a.dataset.cz}); });
   const f = $('#btn-follow'); if (f) f.onclick = () => { const id = selected.id; followId = followId===id ? '' : id; $('#follow').value = followId; if (!followId) fit(); renderWorld(); renderPanel(); };
   const sc = $('#storycard'); if (sc) sc.onclick = () => { pulseRoom('cafe'); drawRipple(); };
@@ -711,7 +717,7 @@ async function pollWorld(){
   snapshotId=nextSnapshot;
   if (previousSnapshot!==snapshotId){
     if(snapshotId) $('#recordMode').href='/?recorded&sim='+snapshotId;
-    monitor=null; firstLoad=true; seenEvents.clear(); positions={};
+    monitor=null; firstLoad=true; seenEvents.clear(); positions={}; document.querySelectorAll('#people .cz').forEach(g=>{stopTravel(g);g.remove();});
     if ($('#panel').contains(document.activeElement)) document.activeElement.blur();
     if ($('#modal') && !$('#modal').hidden) $('#modal').hidden=true;
     lastSig='';
