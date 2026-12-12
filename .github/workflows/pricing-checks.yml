@@ -15,5 +15,6 @@ jobs:
         with:
           node-version: "22"
       - run: python -m unittest discover -s tests -p 'test_pricing*.py' -v
+      - run: python -m py_compile pricing_state.py pricing_agents.py pricing_graph.py pricing_workflow.py pricing_worker.py
       - run: node tests/test_activity.js
       - run: node --check static/game/game.js && node --check static/game/activity.js && node --check static/game/pricing.js

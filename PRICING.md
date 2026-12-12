@@ -26,3 +26,11 @@ Open a recorded city or live city, select Fogline Café, and use the Pricing Lab
 The read-only GET /api/pricing/evaluate computes all three strategies from the same opening state. It never starts an agent or mutates a recorded run. All inputs are integer cents/percentages; editable elasticity and loyalty are synthetic assumptions.
 Representative routines are labeled and can be disabled; travel pause retains ambient motion. Completed runs show home anchors rather than invented trips. Speech bubbles link to committed transactions; rejected proposals are separate.
 Run `node tests/test_activity.js` to check both immutable snapshots. Run `python -m unittest discover -s tests -p 'test_pricing*.py' -v` for controlled tests. Browser and authenticated sponsor verification are separate.
+
+## Versioned autonomous worker (implementation; authenticated verification required)
+
+The new worker uses port 5003, appID ripple-pricing-v2, pricing-v2.db and ripple-pricing-graph. The original worker and its histories are unchanged. Set a valid local model key and authenticated Diagrid project, then run `bash scripts/pricing_worker.sh`.
+
+POST /pricing/start with an ID beginning pricing-v2- and config containing fare (cents), wage (cents/hour), cash (cents), optional profiles, recovery_test (boolean). Week 1 uses starting prices; after each settlement, the owner can choose a strategy effective next week. All four customer decisions, both employee budgets, settlements and strategies are committed separately. Stop after week six or closure. A negative employee budget requires an explicit assistance request; assistance is not automatically funded.
+
+For real recovery verification, use recovery_test=true and a new ID. This human-approved 5% strategy is deliberately not represented as an autonomous business choice. When committed, the worker exits 71 before acknowledgement. Restart the identical v2 app in the same Diagrid project. Verify the same workflow completes, exactly one strategy transaction moves $5.00 to $5.25, and an attempt is reconciled; graph projection runs again from the committed row. The local subprocess test exercises ledger idempotency only, not Diagrid. GET /pricing/export/{id} returns evidence only after authenticated COMPLETED status and deterministic replay reconciliation.

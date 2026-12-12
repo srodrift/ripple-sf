@@ -1,0 +1,14 @@
+version: 1
+common:
+  appLogDestination: console
+  enableAppHealthCheck: false
+apps:
+  - appID: ripple-pricing-v2
+    appPort: 0
+    appDirPath: .
+    command: ["uvicorn", "pricing_worker:app", "--host", "127.0.0.1", "--port", "5003"]
+    appProtocol: http
+    logLevel: info
+    appLogDestination: console
+    env:
+      RIPPLE_PRICING_FAULT_INJECTION: "1"
