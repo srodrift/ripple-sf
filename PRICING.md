@@ -19,3 +19,10 @@ Controlled strategies share the same baseline and apply their initial pricing
 change once. The discount targets Leo as an illustrative eligible cohort.
 Autonomous decisions, graph projection, durable execution and Nasiko deployment
 are separate milestones; do not treat this evaluation as an agent experiment.
+
+## Explainable city and controlled lab
+
+Open a recorded city or live city, select Fogline Café, and use the Pricing Lab.
+The read-only GET /api/pricing/evaluate computes all three strategies from the same opening state. It never starts an agent or mutates a recorded run. All inputs are integer cents/percentages; editable elasticity and loyalty are synthetic assumptions.
+Representative routines are labeled and can be disabled; travel pause retains ambient motion. Completed runs show home anchors rather than invented trips. Speech bubbles link to committed transactions; rejected proposals are separate.
+Run `node tests/test_activity.js` to check both immutable snapshots. Run `python -m unittest discover -s tests -p 'test_pricing*.py' -v` for controlled tests. Browser and authenticated sponsor verification are separate.

@@ -218,6 +218,7 @@ function renderWorld(){
     g.classList.toggle('thinking',e.pending);
     g.classList.toggle('working',p.where==='staff'&&!travelPaused);
     let tt=g.querySelector('title');if(!tt){tt=document.createElementNS('http://www.w3.org/2000/svg','title');g.appendChild(tt);}tt.textContent=firstName(c)+' · '+e.status+' · '+e.source+' · '+e.reason;
+    let sl=g.querySelector('.activity-label');if(!sl){sl=document.createElementNS('http://www.w3.org/2000/svg','text');sl.setAttribute('class','activity-label');sl.setAttribute('text-anchor','middle');sl.setAttribute('y','31');g.appendChild(sl);}sl.textContent=g._walking?(e.location==='home'?'Returning to own home':'Routine → '+e.destination.split(' (')[0]):e.pending?e.status:p.where!=='home'&&e.source.startsWith('Representative')?'Routine · '+p.where:e.status;
     // hardship badge: only from monitor alerts
     const al = alertsFor(c.id).filter(a => a.type==='household_hardship');
     g.querySelector('.hb').innerHTML = al.length ? `<g transform="translate(-30,-92)"><circle r="9" fill="#d9534f" stroke="#fff" stroke-width="2"/><text y="4" text-anchor="middle" font-size="12" font-weight="900" fill="#fff">!</text><title>${esc(al[0].metric)}: ${al[0].baseline} → ${al[0].current}</title></g>` : '';
@@ -388,7 +389,7 @@ $('#timeline').addEventListener('click', e => {
 /* ---------- side panel ---------- */
 function renderPanel(){
   const P = $('#panel');
-  if (P.contains(document.activeElement) && document.activeElement.matches("textarea,select,input:not([type=radio]):not([type=checkbox])")) return; // don't clobber typing
+  if (P.contains(document.activeElement) && (document.activeElement.closest('#fogline-pricing')||document.activeElement.matches("textarea,select,input:not([type=radio]):not([type=checkbox])"))) return; // don't clobber typing
   if (!world) { P.innerHTML = '<h2>Loading…</h2><div class="sub">Waiting for /api/world/' + esc(SIM) + '</div>'; return; }
   const s = selected; let h = '';
   if (s.type==='citizen' && cz(s.id)) h = citizenPanel(cz(s.id));
@@ -491,6 +492,7 @@ function cafePanel(){
   const press = ((monitor&&monitor.alerts)||[]).filter(a => a.type==='business_pressure');
   return `<h2>Fogline Café</h2><div class="sub">${esc(biz.neighborhood||bb.neighborhood||'')} · one modeled café</div>
   ${press.map(a=>`<div class="card alert"><b>Business pressure</b> · ${esc(a.metric)} ${esc(a.baseline)} → ${esc(a.current)} (threshold ${esc(a.threshold)})</div>`).join('')}
+  <div id="fogline-pricing"></div>
   <h3>Weekly (modeled)</h3><div class="card kv"><span>Revenue before</span><span>${money(bb.weekly_revenue)}</span><span>Revenue now</span><span>${money(biz.revenue)}</span>
   <span>Change</span><span>${money(m.business_revenue_change, true)}</span><span>Labor</span><span>${money(bb.weekly_labor_cost)} → ${money(biz.labor)}</span><span>Other costs</span><span>${money(biz.other_costs)}</span></div>
   <h3>Employees</h3>${emps.map(c=>`<div class="card"><a href="#" data-cz="${c.id}">${esc(c.name)}</a> · ${esc(baseline(c).occupation||'')} · ${esc(evidence(c).status)}</div>`).join('')||'<div class="mut">none</div>'}
@@ -573,6 +575,7 @@ function proposalHtml(p){
    <div class="sub">Approvals never mutate this run; a branch starts from the same baseline.</div></div>`;
 }
 function bindPanel(){
+  if(window.RipplePricingLab&&$('#fogline-pricing'))window.RipplePricingLab.mount($('#fogline-pricing'));
   document.querySelectorAll('#panel [data-txn]').forEach(a=>a.onclick=()=>showEvidence(a.dataset.txn));
   document.querySelectorAll('#panel [data-cz]').forEach(a => a.onclick = e => { e.preventDefault(); select({type:'citizen', id:a.dataset.cz}); });
   const f = $('#btn-follow'); if (f) f.onclick = () => { const id = selected.id; followId = followId===id ? '' : id; $('#follow').value = followId; if (!followId) fit(); renderWorld(); renderPanel(); };

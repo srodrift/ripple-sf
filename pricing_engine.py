@@ -128,7 +128,12 @@ def purchase(e,c,fare,proposed=None):
     previous=c.baseline_units if c.units is None else c.units
     missed=(c.missed_weeks+1 if units==0 else (c.missed_weeks if units<c.baseline_units else 0))
     reason=('switch to '+c.alternative if units==0 else 'reduce purchases' if units<c.baseline_units else 'continue purchasing' if units==c.baseline_units else 'increase purchases')
-    return replace(c,units=units,missed_weeks=missed),dict(id=c.id,cohort=c.cohort,previous_units=previous,baseline_units=c.baseline_units,units=units,price=p,spend=units*p,available=budget(c,fare),remaining=budget(c,fare)-units*p,affordability_cap=cap,reason=reason)
+    return replace(c,units=units,missed_weeks=missed),dict(id=c.id,cohort=c.cohort,previous_units=previous,baseline_units=c.baseline_units,units=units,price=p,spend=units*p,available=budget(c,fare),remaining=budget(c,fare)-units*p,affordability_cap=cap,reason=reason,
+        baseline_price=BASE_PRICE,baseline_spend=c.baseline_units*BASE_PRICE,
+        baseline_available=budget(c,BASE_FARE),baseline_remaining=budget(c,BASE_FARE)-c.baseline_units*BASE_PRICE,
+        transit_cost=c.trips*fare,baseline_transit_cost=c.trips*BASE_FARE,
+        elasticity=c.elasticity,loyalty=c.loyalty,missed_weeks=missed,
+        substitution_preference=c.alternative,deterministic_demand_cap=expected)
 
 
 def settle(e,rows,wage):
@@ -155,10 +160,10 @@ def run_week(e,fare,wage,strategy=Strategy(),proposals=None):
     return e,dict(metrics,price=e.price,customers=list(rows),strategy=asdict(strategy))
 
 
-def evaluate(fare=500,wage=2500,initial=Economy()):
+def evaluate(fare=500,wage=2500,initial=Economy(),strategies=None):
     """Same opening state; each controlled strategy is applied once, not compounded."""
     results={}
-    for name,strategy in STRATEGIES.items():
+    for name,strategy in (STRATEGIES if strategies is None else strategies).items():
         e=initial
         weeks=[]
         for week in range(1,WEEKS+1):

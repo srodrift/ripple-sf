@@ -98,6 +98,20 @@ def scenarios():
     return worker_get("/ripple/scenarios") or {"note": "worker offline"}
 
 
+@app.get("/api/pricing/evaluate")
+def pricing_evaluation(fare: int = 500, wage: int = 2500, increase: int = 5,
+                       discount: int = 15, target: str = "leo", cash: int = 300000,
+                       profiles: str = "{}"):
+    """Read-only six-week controlled evaluation; also available in recorded mode."""
+    from pricing_api import compare
+    if len(profiles) > 4096:
+        raise HTTPException(400, "profile input too large")
+    try:
+        return compare(fare, wage, increase, discount, target, cash, json.loads(profiles))
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, str(e))
+
+
 @app.get("/api/lab/options")
 def lab_options():
     import lab
