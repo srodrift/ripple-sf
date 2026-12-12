@@ -18,4 +18,4 @@ jobs:
       - run: python -m unittest discover -s tests -p 'test_pricing*.py' -v
       - run: python -m py_compile pricing_state.py pricing_agents.py pricing_graph.py pricing_workflow.py pricing_worker.py pricing_view.py ui_server.py
       - run: node tests/test_activity.js
-      - run: node --check static/game/game.js && node --check static/game/activity.js && node --check static/game/pricing.js
+      - run: node --check static/game/game.js && node --check static/game/activity.js && node --check static/game/pricing.js && node --check static/game/pricing_live.js

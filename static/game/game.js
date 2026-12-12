@@ -14,10 +14,11 @@ function parseMaybe(v, dflt){
 function store(k, v){ try { if (v===undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch(e) { return null; } }
 
 const qs = new URLSearchParams(location.search);
-let SIM = qs.get('sim') || store('ripple.sim') || 'ripple-demo-1330';
-const recorded = qs.has('recorded');
+const pricingMode=qs.has('pricing');
+let SIM = qs.get('pricing') || qs.get('sim') || store('ripple.sim') || 'ripple-demo-1330';
+const recorded = !pricingMode && qs.has('recorded');
 let snapshotId = '', worldRequest = 0;
-const readOnly = () => recorded || !!snapshotId;
+const readOnly = () => pricingMode || recorded || !!snapshotId;
 const cachedSnapshots = new Map();
 async function savedWorld(id){
   if(cachedSnapshots.has(id)) return cachedSnapshots.get(id);
@@ -34,7 +35,7 @@ function portrait(id){
   return i<0 ? '' : `<span aria-hidden="true" class="face" style="background-position:${i%3*50}% ${i>=3?100:0}%"></span>`;
 }
 let world = null, workerOnline = null, monitor = null, labOpts = null, devstatus = null;
-let selected = qs.has('lab') ? {type:'room',id:'cityhall'} : {type:'overview'};
+let selected = pricingMode ? {type:'room',id:'cafe'} : qs.has('lab') ? {type:'room',id:'cityhall'} : {type:'overview'};
 let preset = qs.get('lab') || 'stress-combo', sending = false, crashArmed = false;
 let pendingRun = '', launchNote = '';
 const saved = ['ripple-demo-1330','ripple-stress-1400'];
@@ -42,14 +43,15 @@ const fallback = saved.includes(SIM) ? SIM : 'ripple-stress-1400';
 $('#recordMode').href = '/?recorded&sim='+fallback;
 $('#liveMode').href = '/?lab='+encodeURIComponent(preset)+'&sim='+encodeURIComponent(store('ripple.lastLive') || SIM);
 $(recorded?'#recordMode':'#liveMode').setAttribute('aria-current','page');
-$(recorded?'#recordMode':'#liveMode').onclick = e => { e.preventDefault(); if (!recorded) select({type:'room',id:'cityhall'}); };
+$(recorded?'#recordMode':'#liveMode').onclick = e => { e.preventDefault(); if (!recorded) select({type:'room',id:pricingMode?'cafe':'cityhall'}); };
+if(pricingMode){$('#liveMode').textContent='Pricing v2';$('#liveMode').href='/?pricing='+encodeURIComponent(SIM);}
 let followId = '';
 let positions = {};      // id -> {x,y}
 let prevActivity = {};
 let travelPaused=false,representativeRoutines=true;
 const E=window.RippleActivity;
-function evidence(c){return E.activity(c,world||{},readOnly(),representativeRoutines);}
-function canTravel(){return !travelPaused&&!readOnly()&&workerOnline===true&&phase()==='running';}
+function evidence(c){return E.activity(c,world||{},readOnly()&&!pricingMode,representativeRoutines);}
+function canTravel(){return !travelPaused&&(!readOnly()||pricingMode)&&workerOnline===true&&phase()==='running';}
 function stopTravel(g,p){g._tok=(g._tok||0)+1;g._walking=false;g.classList.remove('walking','riding');g.style.transitionDuration='0s';if(p)g.style.transform=`translate(${p.x}px,${p.y}px)`;}
 function showEvidence(txn){
  const ev=events().find(e=>e.txn_id===txn&&e.kind==='decision')||events().find(e=>e.txn_id===txn);
@@ -69,7 +71,7 @@ $('#world').innerHTML = A.buildScene();
 $('#simid').value = SIM;
 $('#simid').addEventListener('change', e => switchSim(e.target.value.trim()));
 function switchSim(id){
-  if (!id) return; if(recorded){location.search="?recorded&sim="+encodeURIComponent(id); return;} SIM = id; store('ripple.sim', id); $('#simid').value = id;
+  if (!id) return; if(pricingMode){location.search='?pricing='+encodeURIComponent(id);return;} if(recorded){location.search="?recorded&sim="+encodeURIComponent(id); return;} SIM = id; store('ripple.sim', id); $('#simid').value = id;
   try { history.replaceState(null, '', '?sim=' + encodeURIComponent(id)); } catch(e) {}
   lastSig = ''; snapshotId=''; world = null; monitor = null; seenEvents = new Set(); firstLoad = true; prevActivity = {}; positions={}; document.querySelectorAll('#people .cz').forEach(g=>{stopTravel(g);g.remove();});
   pollWorld(); pollMonitor();
@@ -108,7 +110,7 @@ wel.addEventListener('click', e => {
   const cz = e.target.closest('.cz,.bubble'); if (cz) { select({type:'citizen', id:cz.dataset.id}); return; }
   const room = e.target.closest('.room'); if (room) { select({type:'room', id:room.dataset.room}); }
 });
-function select(s){ selected = s; $("#side").scrollTop = 0; renderPanel(); markSelection(); }
+function select(s){if($('#panel').contains(document.activeElement))document.activeElement.blur();selected = s; $("#side").scrollTop = 0; renderPanel(); markSelection(); }
 function markSelection(){
   document.querySelectorAll('.room.sel,.cz.sel').forEach(n => n.classList.remove('sel'));
   if (selected.type==='room') { const n = document.getElementById(selected.id); n && n.classList.add('sel'); }
@@ -183,6 +185,7 @@ function activityCard(c){
  return `<div class="card activity-card"><b>${esc(e.status)}</b><div class="sub">Home: ${esc(firstName(c))}'s own unit · ${esc(c.neighborhood||baseline(c).neighborhood||'')}</div><div class="sub">${esc(whereLabel(c))}</div><div>${esc(e.reason)}</div>${e.pending?'<p>Worker activity started; no new outcome has committed.</p>':''}${e.employment?`<div>${esc(e.employment.text)}</div><button data-txn="${esc(e.employment.txn_id)}">Employment evidence</button>`:''}<p>${esc(e.decisionReason)}</p>${e.latest?`<button data-txn="${esc(e.latest.txn_id)}">Inspect committed decision ↗</button><div class="sub txn-ref">${esc(e.latest.txn_id)}</div>`:''}${e.last?.status==='rejected'?`<div class="sub">Latest proposal rejected; no proposed effect applied. <button data-txn="${esc(e.last.txn_id)}">Inspect rejected proposal</button></div>`:''}</div>`;
 }
 function transactionDetails(txn){
+  if(pricingMode){const v=window.RipplePricingLive.txn(world,txn);if(v)return v;}
  const c=citizens().find(c=>decisions(c).some(d=>d.txn_id===txn));
  if(!c)return '<div class="sub">Event evidence only; full transaction payload is not included in this snapshot.</div>';
  const d=decisions(c).find(d=>d.txn_id===txn);
@@ -218,7 +221,7 @@ function renderWorld(){
     g.classList.toggle('thinking',e.pending);
     g.classList.toggle('working',p.where==='staff'&&!travelPaused);
     let tt=g.querySelector('title');if(!tt){tt=document.createElementNS('http://www.w3.org/2000/svg','title');g.appendChild(tt);}tt.textContent=firstName(c)+' · '+e.status+' · '+e.source+' · '+e.reason;
-    let sl=g.querySelector('.activity-label');if(!sl){sl=document.createElementNS('http://www.w3.org/2000/svg','text');sl.setAttribute('class','activity-label');sl.setAttribute('text-anchor','middle');sl.setAttribute('y','31');g.appendChild(sl);}sl.textContent=g._walking?(e.location==='home'?'Returning to own home':'Routine → '+e.destination.split(' (')[0]):e.pending?e.status:p.where!=='home'&&e.source.startsWith('Representative')?'Routine · '+p.where:e.status;
+    let sl=g.querySelector('.activity-label');if(!sl){sl=document.createElementNS('http://www.w3.org/2000/svg','text');sl.setAttribute('class','activity-label');sl.setAttribute('text-anchor','middle');sl.setAttribute('y','31');g.appendChild(sl);}sl.textContent=travelPaused?'Travel paused':g._walking?(e.location==='home'?'Returning to own home':'Routine → '+e.destination.split(' (')[0]):e.pending?e.status:p.where!=='home'&&e.source.startsWith('Representative')?'Routine · '+p.where:e.status;
     // hardship badge: only from monitor alerts
     const al = alertsFor(c.id).filter(a => a.type==='household_hardship');
     g.querySelector('.hb').innerHTML = al.length ? `<g transform="translate(-30,-92)"><circle r="9" fill="#d9534f" stroke="#fff" stroke-width="2"/><text y="4" text-anchor="middle" font-size="12" font-weight="900" fill="#fff">!</text><title>${esc(al[0].metric)}: ${al[0].baseline} → ${al[0].current}</title></g>` : '';
@@ -226,7 +229,7 @@ function renderWorld(){
     if(e.pending&&!g._walking&&!e.latest)bubbles.push({id:c.id,text:'Evaluating…',x:p.x,y:p.y-110,detail:'Started activity; no committed decision yet',pending:true});
   });
   positions = pos;
-  const bs=E.business(world,readOnly());$('#businessActivity').textContent='Fogline · '+bs.status;$('#businessActivity').title=bs.event?.text||'Activity indicator';$('#businessActivity').onclick=()=>{if(bs.event)showEvidence(bs.event.txn_id);else select({type:'room',id:'cafe'});};
+  const bs=E.business(world,readOnly()&&!pricingMode);$('#businessActivity').textContent='Fogline · '+bs.status;$('#businessActivity').title=bs.event?.text||'Activity indicator';$('#businessActivity').onclick=()=>{if(bs.event)showEvidence(bs.event.txn_id);else select({type:'room',id:'cafe'});};
   const press0 = ((monitor&&monitor.alerts)||[]).find(a => a.type==='business_pressure');
   const obst = Object.values(R).map(r => ({x:r.x+20, y:r.y+18, w:r.label.length*7.6+26, h:26}));
   obst.push({x:R.cafe.x+140, y:R.cafe.y+26, w:130, h:28}, {x:R.cafe.x+288, y:R.cafe.y+18, w:118, h:46});
@@ -331,7 +334,7 @@ function processNewEvents(){
 function renderTop(){
   const m = metrics(); const pulse = (world && world.pulse) || {};
   $('#s-pop').textContent = citizens().length;
-  $('#s-period').textContent = `${m.periods_completed ?? 0} / 3`;
+  $('#s-period').textContent = `${m.periods_completed ?? 0} / ${pricingMode?6:3}`;
   $('#s-pol').textContent = events().filter(e=>e.kind==='policy').length;
   const wb = pulse.wellbeing_index;
   $('#s-wb').textContent = wb && wb.value!=null ? (wb.before!=null ? (+wb.before).toFixed(2)+' → ' : '') + (+wb.value).toFixed(2) : '–';
@@ -371,7 +374,7 @@ $('#follow').onchange = e => { followId = e.target.value; if (followId) { select
 
 function renderTimeline(){
   const ev = events(); const tl = $('#timeline');
-  const P = 3; let h = '<div class="tl-axis"></div>';
+  const P = pricingMode?6:3; let h = '<div class="tl-axis"></div>';
   for (let p = 0; p <= P; p++) h += `<div class="tl-tick" style="left:${3 + p*(84/P)}%">${p===0?'start':'Week '+p}</div>`;
   const byP = {};
   ev.forEach((e,i) => { const p = Math.min(P, e.period||0); byP[p] = (byP[p]||0)+1; const k = byP[p]-1; h += `<div class="tl-m k-${esc(e.kind)}" data-i="${i}" data-txn="${esc(e.txn_id||'')}"${selected.type==='event'&&selected.ev?.txn_id===e.txn_id?' aria-current="true"':''} role="button" tabindex="0" title="W${e.period} ${esc(e.kind)}: ${esc(e.text)}" style="left:calc(${3 + p*(84/P)}% + ${8 + k*15}px)"></div>`; });
@@ -402,7 +405,7 @@ function renderPanel(){
   P.innerHTML = h + (s.type==='overview' ? `<h3>Recorded experiments</h3>
     <div class="archives">${links.map(([key,label])=>`<a href="/records${recorded?query:''}#${key}">${label} ↗</a>`).join('')}</div>
     <a class="mode" href="${esc($(recorded?'#liveMode':'#recordMode').href)}">${recorded?'Return to live view':'Open saved city snapshot'} →</a>` : '');
-  if (readOnly() && s.id==='cityhall'){
+  if (readOnly() && !pricingMode && s.id==='cityhall'){
     P.querySelector('#labcrash')?.closest('label').remove();
     P.querySelectorAll('button,textarea,input:not([name=labp]),select').forEach(el=>el.disabled=true);
 
@@ -421,13 +424,14 @@ function renderPanel(){
 }
 function overviewPanel(){
   const pulse = world.pulse || {}; const st = rippleStory();
-  return `<h2>San Francisco</h2><div class="sub">${readOnly()?'Recorded snapshot':'Simulation'} · ${esc(snapshotId||SIM)}</div>
+  return `<h2>San Francisco</h2><div class="sub">${pricingMode?'Autonomous pricing run':readOnly()?'Recorded snapshot':'Simulation'} · ${esc(snapshotId||SIM)}</div>
   <h3>Residents</h3><div class="roster">${citizens().map(c=>`<button data-cz="${esc(c.id)}" title="${esc(c.name)} · ${esc(whereLabel(c))}">${portrait(c.id)}<b>${esc(firstName(c))}</b><small>${esc(evidence(c).status)}</small></button>`).join('')}</div>
-  <h3>Ripple</h3>${storyHtml(st)}
+  <h3>Ripple</h3>${pricingMode?window.RipplePricingLive.panel(world):storyHtml(st)}
   <h3>Society Health Monitor</h3>${monitorHtml(true)}
   ${!Array.isArray(pulse.alerts)?'<div class="sub">No pulse data.</div>':`<details><summary class="sub">Society Pulse alerts (${(pulse.alerts||[]).length})</summary>${(pulse.alerts||[]).map(a=>`<div class="card alert">${esc(a.text)}<div class="sub">evidence: ${(a.evidence_txn_ids||[]).map(esc).join(', ')}</div></div>`).join('') || '<div class="mut">none</div>'}</details>`}`;
 }
 function monitorHtml(compact){
+  if(pricingMode)return '<div class="sub">Pricing v2 evaluates affordability, cash and ledger integrity. Original health score is not evaluated.</div>';
   if (readOnly()) return '<div class="sub">Snapshot only. Live monitoring is unavailable.</div>';
   if (!world?.exists || !citizens().length || !monitor || monitor.exists===false ||
       monitor.sim!==SIM || !Array.isArray(monitor.alerts) || !workerOnline ||
@@ -492,7 +496,7 @@ function cafePanel(){
   const press = ((monitor&&monitor.alerts)||[]).filter(a => a.type==='business_pressure');
   return `<h2>Fogline Café</h2><div class="sub">${esc(biz.neighborhood||bb.neighborhood||'')} · one modeled café</div>
   ${press.map(a=>`<div class="card alert"><b>Business pressure</b> · ${esc(a.metric)} ${esc(a.baseline)} → ${esc(a.current)} (threshold ${esc(a.threshold)})</div>`).join('')}
-  <div id="fogline-pricing"></div>
+  ${pricingMode?window.RipplePricingLive.panel(world):''}<div id="fogline-pricing"></div><div id="pricing-live-launch"></div>
   <h3>Weekly (modeled)</h3><div class="card kv"><span>Revenue before</span><span>${money(bb.weekly_revenue)}</span><span>Revenue now</span><span>${money(biz.revenue)}</span>
   <span>Change</span><span>${money(m.business_revenue_change, true)}</span><span>Labor</span><span>${money(bb.weekly_labor_cost)} → ${money(biz.labor)}</span><span>Other costs</span><span>${money(biz.other_costs)}</span></div>
   <h3>Employees</h3>${emps.map(c=>`<div class="card"><a href="#" data-cz="${c.id}">${esc(c.name)}</a> · ${esc(baseline(c).occupation||'')} · ${esc(evidence(c).status)}</div>`).join('')||'<div class="mut">none</div>'}
@@ -513,6 +517,7 @@ function muniPanel(){
 }
 function vaultPanel(){ return `<h2>Durable Memory Vault</h2><div class="vaultArt"></div><div class="sub">Committed ledger + Diagrid workflow state</div>` + recoveryHtml(); }
 function recoveryHtml(){
+  if(pricingMode)return window.RipplePricingLive.recovery(world);
   const m = metrics(); const at = world.attempts || [];
   const pids = [...new Set(at.map(a => a.pid))];
   const counts = {}; at.filter(a=>a.outcome==='started').forEach(a => { const k = `P${a.period} ${a.actor} ${a.activity}`; counts[k] = (counts[k]||0)+1; });
@@ -542,6 +547,7 @@ function decoPanel(id){ return `<h2>${esc((R[id]||{}).label||id)}</h2><div class
 function eventPanel(e){ return `<h2>${esc(e.kind)} · Week ${esc(e.period)}</h2><div class="card">${esc(e.text)}</div><div class="kv card"><span>actor</span><span>${esc(e.actor)}</span><span>txn</span><span style="word-break:break-all">${esc(e.txn_id)}</span></div>${transactionDetails(e.txn_id)}${e.kind==='impact'?`<h3>Ripple</h3>${storyHtml(rippleStory())}`:''}${cz(e.actor)?`<button data-cz="${e.actor}">Open ${esc(cz(e.actor).name)}</button>`:''}`; }
 
 function cityPanel(){
+  if(pricingMode)return '<h2>City Hall</h2><div class="card">'+esc(world.policy?.summary||'Waiting for seed')+'</div><p>Starting policies are immutable for this run.</p><button id="pricingCafe">Open Fogline Pricing Lab</button>';
   const lib = (world.policies && world.policies.length) ? world.policies : [];
   const groups = {stress:'Stress tests', actual:'Actual SF policy', hypothetical:'Hypothetical amendments'};
   const pre = (labOpts && labOpts.presets) || {};
@@ -575,7 +581,9 @@ function proposalHtml(p){
    <div class="sub">Approvals never mutate this run; a branch starts from the same baseline.</div></div>`;
 }
 function bindPanel(){
+  if($('#pricingCafe'))$('#pricingCafe').onclick=()=>select({type:'room',id:'cafe'});
   if(window.RipplePricingLab&&$('#fogline-pricing'))window.RipplePricingLab.mount($('#fogline-pricing'));
+  if($('#pricing-live-launch'))window.RipplePricingLive.mount($('#pricing-live-launch'));
   document.querySelectorAll('#panel [data-txn]').forEach(a=>a.onclick=()=>showEvidence(a.dataset.txn));
   document.querySelectorAll('#panel [data-cz]').forEach(a => a.onclick = e => { e.preventDefault(); select({type:'citizen', id:a.dataset.cz}); });
   const f = $('#btn-follow'); if (f) f.onclick = () => { const id = selected.id; followId = followId===id ? '' : id; $('#follow').value = followId; if (!followId) fit(); renderWorld(); renderPanel(); };
@@ -602,6 +610,7 @@ function updateLaunch(){
   const wp=$('#worker-pill');
   wp.textContent=workerOnline===null?'Checking worker…':workerOnline?'Worker online':'Worker offline';
   wp.className='pill '+(workerOnline?'on':'off');
+  if(pricingMode){wp.textContent=workerOnline?'Pricing worker online':'Pricing worker offline';return;}
   const status=$('#launchStatus');
   if (!status) return;
   const target=new URL($('#liveMode').href);
@@ -675,6 +684,7 @@ $('#s-wb-wrap').onclick = () => { if (!world) return; const wb = (world.pulse||{
 $('#btn-rec').onclick = () => { if (world) openModal('<h2>Recovery evidence</h2>' + recoveryHtml()); };
 $('#btn-obs').onclick = async () => {
   if (!world) return;
+  if(pricingMode){openModal(window.RipplePricingLive.observatory(world));return;}
   devstatus = await api('GET','/api/devstatus');
   const at = world.attempts || [];
   const rows = citizens().flatMap(c => decisions(c).map(d => ({c, d})));
@@ -700,6 +710,7 @@ async function api(method, url, body){
 }
 let lastSig = '';
 async function pollWorld(){
+  if(pricingMode){const seq=++worldRequest,sim=SIM;let d=await api('GET','/api/pricing/world/'+encodeURIComponent(sim));if(seq!==worldRequest||sim!==SIM)return;if(!d)d=world?.exists?{...world,worker_online:false,simulation_phase:'interrupted'}:{id:sim,exists:false,worker_online:false,simulation_phase:'starting'};world=d;workerOnline=d.worker_online===true;monitor=null;renderTop();renderWorld();renderTimeline();processNewEvents();const sig=JSON.stringify([d.ledger_count,d.attempts?.length,d.workflow_status,d.worker_online,selected]);if(sig!==lastSig){lastSig=sig;renderPanel();}return;}
   const seq=++worldRequest, sim = SIM; let d = await api('GET', `/api/world/${encodeURIComponent(sim)}`);
   if (sim !== SIM || seq!==worldRequest) return;
   const previousSnapshot = snapshotId;
@@ -744,9 +755,9 @@ async function pollWorld(){
     if (sig !== lastSig) { lastSig = sig; renderPanel(); }
   } catch(e) { console.error(e); }
 }
-async function pollWorker(){ const d = await api('GET','/api/worker'); workerOnline = d?.online===true; updateLaunch(); }
+async function pollWorker(){ const d = await api('GET',pricingMode?'/api/pricing/worker':'/api/worker'); workerOnline = d?.online===true; updateLaunch(); }
 async function pollMonitor(){ if(readOnly() || !world?.exists || !workerOnline){monitor=null;return;} const sim=SIM; const d = await api('GET', `/api/monitor/${encodeURIComponent(sim)}`); if(sim!==SIM || readOnly() || !workerOnline) return; monitor = d; if (world) { renderWorld(); } }
-async function loadLab(){ labOpts = await api('GET','/api/lab/options'); }
+async function loadLab(){ if(!pricingMode)labOpts = await api('GET','/api/lab/options'); }
 // re-render panel when monitor arrives
 const _pm = pollMonitor;
 $('#home').onclick = () => { followId=''; $('#follow').value=''; fit(); select({type:'overview'}); };
