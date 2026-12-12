@@ -56,8 +56,9 @@ class LedgerTests(unittest.TestCase):
         ps.commit(self.run,1,"daniel","purchase",{"units":6},0)
         with self.assertRaises(RuntimeError):ps.commit(self.run,1,"priya","purchase",{"units":9},0)
     def test_unfunded_budget(self):
-        run="pricing-v2-short";ps.seed(run,{"fare":600,"wage":1961})
-        with self.assertRaises(ValueError):ps.commit(run,1,"maya","budget",{"trip_cut":0,"savings_cut":0,"request_assistance":False})
-        t,_=ps.commit(run,1,"maya","budget",{"trip_cut":0,"savings_cut":0,"request_assistance":True})
+        run=self.run;self.week(1)
+        ps.commit(run,1,"fogline","strategy",{"strategy":{"action":"reduce_hours","employee":"maya","hours_cut":5}})
+        with self.assertRaises(ValueError):ps.commit(run,2,"maya","budget",{"trip_cut":0,"savings_cut":0,"request_assistance":False})
+        t,_=ps.commit(run,2,"maya","budget",{"trip_cut":0,"savings_cut":0,"request_assistance":True})
         self.assertTrue(t["effects"]["budget"]["needs_assistance"])
 if __name__=="__main__":unittest.main()

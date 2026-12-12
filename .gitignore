@@ -5,3 +5,7 @@ __pycache__/
 ripple-graph/
 evidence/**/*.log
 .DS_Store
+
+pricing-v2.db*
+ripple-pricing-graph/
+ripple-2-local.db*
